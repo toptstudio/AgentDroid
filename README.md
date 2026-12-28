@@ -117,4 +117,4 @@ For repeatable GitHub builds, configure repository Actions secrets:
 - The crawler is GET-only, stays on the current origin, is capped at five HTML pages and one link depth, and strips forms, scripts, hidden elements and common secret-bearing URL parameters.
 - AI page-context sharing remains opt-in. Do not enable it on sensitive pages or sites you do not trust.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/BUILD_ENVIRONMENT.md](docs/BUILD_ENVIRONMENT.md) and [SECURITY.md](SECURITY.md).
+See [AGENTDROID_CONTROL.md](AGENTDROID_CONTROL.md) for the complete ChatGPT URL-control protocol and [bridge/cloudflare/README.md](bridge/cloudflare/README.md) for server deployment. Also see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/BUILD_ENVIRONMENT.md](docs/BUILD_ENVIRONMENT.md) and [SECURITY.md](SECURITY.md).
