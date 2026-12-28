@@ -65,7 +65,7 @@ jobs:
           set -Eeuo pipefail
           bash -n build.sh
           bash -n scripts/source-policy-checks.sh
-          ./scripts/source-policy-checks.sh
+          bash scripts/source-policy-checks.sh
 
       - name: Prepare persistent or temporary signing identity
         shell: bash
@@ -96,7 +96,7 @@ jobs:
 
       - name: Build, shrink, optimize, obfuscate and sign APK
         shell: bash
-        run: ./build.sh
+        run: bash ./build.sh
 
       - name: Run Java security analysis
         uses: github/codeql-action/analyze@v4
