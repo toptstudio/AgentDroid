@@ -249,7 +249,7 @@ async function runHeadless(env: Env, job: any, action: "content" | "markdown", t
   try {
     const response = await env.BROWSER.quickAction(action, {
       url: target.toString(),
-      gotoOptions: { waitUntil: "networkidle2", timeout: 25000 },
+      goToOptions: { waitUntil: "networkidle2", timeout: 25000 },
       rejectRequestPattern: [
         "^https?://localhost([:/]|$)",
         "^https?://127\\.",
