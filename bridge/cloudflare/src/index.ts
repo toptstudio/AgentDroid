@@ -1,6 +1,6 @@
 interface Env {
   DB: any;
-  BROWSER: { quickAction(action: string, options: Record<string, unknown>): Promise<Response> };
+  BROWSER: { quickAction(action: "content" | "markdown", options: Record<string, unknown>): Promise<Response> };
   SETUP_CODE: string;
 }
 
@@ -14,7 +14,7 @@ const JSON_HEADERS = {
 };
 
 const PHONE_COMMANDS = new Set(["crawl", "inspect", "audit", "diagnostics", "logs", "html"]);
-const HEADLESS_COMMANDS: Record<string, string> = {
+const HEADLESS_COMMANDS: Record<string, "content" | "markdown"> = {
   headless_html: "content",
   headless_markdown: "markdown"
 };
@@ -146,6 +146,8 @@ async function runHeadless(env: Env, job: any, action: string, target: URL): Pro
         "^https?://172\\.(1[6-9]|2[0-9]|3[01])\\.",
         "^https?://169\\.254\\.",
         "^https?://metadata\\.google\\.internal",
+        "^https?://0\\.",
+        "^https?://\\[(?:fc|fd|fe80|::1)",
         "^https?://\\[?::1\\]?"
       ]
     });
