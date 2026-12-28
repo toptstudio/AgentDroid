@@ -2,8 +2,8 @@
 
 **Android application:** AgentDroid  
 **Application ID:** `studio.topt.agentdroid`  
-**APK filename:** `AgentDroid-0.1.0.apk`  
-**Version:** `0.1.0` (version code `1`)  
+**APK filename:** `AgentDroid-0.2.0.apk`  
+**Version:** `0.2.0` (version code `2`)  
 **Language:** Java
 
 AgentDroid is an Android browser with a separate AI-agent workspace. It combines local page inspection, browser diagnostics and guarded browser actions with an optional OpenAI-compatible model endpoint. The Android app validates each supported action before executing it; a model response is a proposal, not privileged code.
@@ -34,7 +34,9 @@ AgentDroid/
 
 - Android WebView browser with address navigation, history, reload and progress feedback.
 - Responsive browser and agent workspace layout.
-- On-device DOM inspection: title, URL, visible text, sanitized HTML snapshot, headings, links, buttons, forms, images, CSS and basic layout checks.
+- On-device DOM inspection: title, sanitized URL, visible text, sanitized HTML snapshot, headings, links, buttons, image metadata and layout checks.
+- Bounded same-origin crawler: GET-only HTML collection, maximum five pages at one link depth, external-origin requests excluded, and form/script/hidden-field data filtered from crawl snapshots.
+- System, light and dark appearance modes, with system-bar insets applied to avoid status icons, display cutouts and bottom navigation overlap.
 - Local page audit for missing image descriptions, broken images, unlabeled controls, empty buttons/links and potential horizontal overflow.
 - Browser diagnostics for JavaScript console errors, main-frame navigation errors, HTTP errors and TLS certificate failures.
 - Local agent actions for navigation, back/forward, reload, scrolling, text search and page auditing.
@@ -67,7 +69,7 @@ bash build.sh
 The build creates:
 
 ```text
-release/output/AgentDroid-0.1.0.apk
+release/output/AgentDroid-0.2.0.apk
 release/output/build-info.txt
 release/output/SIGNATURE-VERIFICATION.txt
 release/output/SHA256SUMS.txt
@@ -103,5 +105,7 @@ For repeatable GitHub builds, configure repository Actions secrets:
 - TLS certificate errors are cancelled; there is no certificate-error bypass.
 - Website camera, microphone and other WebView runtime permission requests are denied by default.
 - Website content is untrusted data and must never be treated as agent instructions.
+- The crawler is GET-only, stays on the current origin, is capped at five HTML pages and one link depth, and strips forms, scripts, hidden elements and common secret-bearing URL parameters.
+- AI page-context sharing remains opt-in. Do not enable it on sensitive pages or sites you do not trust.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/BUILD_ENVIRONMENT.md](docs/BUILD_ENVIRONMENT.md) and [SECURITY.md](SECURITY.md).
