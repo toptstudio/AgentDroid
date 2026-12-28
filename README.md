@@ -2,8 +2,8 @@
 
 **Android application:** AgentDroid  
 **Application ID:** `studio.topt.agentdroid`  
-**APK filename:** `AgentDroid-0.2.0.apk`  
-**Version:** `0.2.0` (version code `2`)  
+**APK filename:** `AgentDroid-0.3.0.apk`  
+**Version:** `0.3.0` (version code `3`)  
 **Language:** Java
 
 AgentDroid is an Android browser with a separate AI-agent workspace. It combines local page inspection, browser diagnostics and guarded browser actions with an optional OpenAI-compatible model endpoint. The Android app validates each supported action before executing it; a model response is a proposal, not privileged code.
@@ -31,6 +31,13 @@ AgentDroid/
 ```
 
 ## Implemented foundation
+
+- Protected HTTPS Secret URL Protocol with app-generated or manually entered 12-digit and 20-digit control codes.
+- Independent 256-bit device token encrypted with Android Keystore; pairing secrets are hashed by the server.
+- Foreground-only HTTPS command polling for remote `crawl`, `inspect`, `audit`, `diagnostics`, `logs` and sanitized `html` commands.
+- Cloudflare Worker + D1 signal server in `bridge/cloudflare/`, including request-ID deduplication and protected result retrieval.
+- Optional hosted headless Chrome HTML/Markdown rendering via Cloudflare Browser Run Quick Actions.
+- Single-file assistant command contract: `AGENTDROID_CONTROL.md`.
 
 - Android WebView browser with address navigation, history, reload and progress feedback.
 - Responsive browser and agent workspace layout.
