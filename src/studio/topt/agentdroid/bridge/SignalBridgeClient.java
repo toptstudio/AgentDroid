@@ -52,7 +52,8 @@ public final class SignalBridgeClient {
         try {
             URL url = new URL(base);
             if (!"https".equalsIgnoreCase(url.getProtocol()) || url.getHost().isEmpty()
-                    || url.getUserInfo() != null || url.getQuery() != null || url.getRef() != null) return null;
+                    || url.getUserInfo() != null || url.getQuery() != null || url.getRef() != null
+                    || (url.getPath() != null && !url.getPath().isEmpty() && !"/".equals(url.getPath()))) return null;
             return base;
         } catch (Exception e) {
             return null;
