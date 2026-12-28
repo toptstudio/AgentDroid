@@ -4,6 +4,6 @@ release/
 *.keystore
 *.jks
 local.properties
-*.iml
 .idea/
+*.iml
 .DS_Store
