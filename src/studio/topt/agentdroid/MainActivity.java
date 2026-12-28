@@ -822,8 +822,8 @@ public final class MainActivity extends Activity {
                         result.put("title", page.optString("title", ""));
                         if ("html".equals(command)) {
                             String html = page.optString("html", "");
-                            boolean truncated = html.length() > 180000;
-                            result.put("html", truncated ? html.substring(0, 180000) : html);
+                            boolean truncated = html.length() > 30000;
+                            result.put("html", truncated ? html.substring(0, 30000) : html);
                             result.put("truncated", truncated);
                             result.put("source", "AgentDroid sanitized live WebView DOM");
                         } else if ("audit".equals(command)) {
