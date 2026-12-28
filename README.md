@@ -1,34 +1,21 @@
 # AgentDroid
 
-**Product name:** AI Browser  
-**Android package:** `studio.topt.ai.browser`  
-**Initial version:** `0.1.0`  
-**Implementation:** Java-only Android application code.
+**Android application:** AgentDroid  
+**Application ID:** `studio.topt.agentdroid`  
+**APK filename:** `AgentDroid-0.1.0.apk`  
+**Version:** `0.1.0` (version code `1`)  
+**Language:** Java
 
-AgentDroid is the source repository for Topt Studio's Android AI Browser: a browser with an optional AI agent workspace for page inspection, browser diagnostics and user-approved browser actions. The app is designed so the Android application validates and executes supported actions locally rather than exposing privileged native methods to website JavaScript.
+AgentDroid is an Android browser with a separate AI-agent workspace. It combines local page inspection, browser diagnostics and guarded browser actions with an optional OpenAI-compatible model endpoint. The Android app validates each supported action before executing it; a model response is a proposal, not privileged code.
 
-## Current foundation
-
-- Standalone Android WebView browser with address navigation, back/forward and reload.
-- Responsive two-surface interface: browser page plus a separate agent workspace.
-- On-device page inspection: title, URL, visible text, sanitized HTML snapshot, headings, links, buttons, forms, images and basic layout/accessibility heuristics.
-- Browser diagnostics for JavaScript console errors, main-frame load failures, HTTP errors and blocked TLS certificate failures.
-- Local task actions for navigation, history, reload, scrolling, page text search and page audit.
-- Optional OpenAI-compatible Chat Completions integration for bounded multi-step browser action planning.
-- API-key encryption using Android Keystore with AES-GCM.
-- Page-context sharing is disabled by default and requires the user to enable it.
-- No native JavaScript interface is exposed to website content.
-- Password/file fields and likely consequential actions are refused by the initial action executor.
-
-This is an early foundation, not a finished autonomous agent. It does not yet include multi-tab management, a local on-device language model, a project-file workspace, Git operations, source-code patching, breakpoint debugging, full network request interception or release-grade browser isolation. The inspector can examine the live DOM; it cannot recover arbitrary website server-side source code.
-
-## Project layout
+## Project structure
 
 ```text
 AgentDroid/
 ├── AndroidManifest.xml
 ├── build.sh
-├── src/studio/topt/ai/browser/
+├── proguard-rules.pro
+├── src/studio/topt/agentdroid/
 │   ├── MainActivity.java
 │   ├── DiagnosticLog.java
 │   ├── agent/
@@ -38,57 +25,79 @@ AgentDroid/
 │   └── security/SecretStore.java
 ├── res/
 ├── docs/
+├── scripts/
+├── toolchain/
 └── .github/workflows/android-build.yml
 ```
 
-Application logic is Java. Android manifest and resources are XML. There are no Kotlin, Gradle, React, Flutter or embedded HTML/CSS/JS application UI sources. JavaScript is injected only to inspect and operate the webpage loaded inside WebView.
+## Implemented foundation
 
-## Build locally
+- Android WebView browser with address navigation, history, reload and progress feedback.
+- Responsive browser and agent workspace layout.
+- On-device DOM inspection: title, URL, visible text, sanitized HTML snapshot, headings, links, buttons, forms, images, CSS and basic layout checks.
+- Local page audit for missing image descriptions, broken images, unlabeled controls, empty buttons/links and potential horizontal overflow.
+- Browser diagnostics for JavaScript console errors, main-frame navigation errors, HTTP errors and TLS certificate failures.
+- Local agent actions for navigation, back/forward, reload, scrolling, text search and page auditing.
+- Optional OpenAI-compatible Chat Completions endpoint for bounded, multi-step browser task planning.
+- Model endpoint responses are size-limited, redirects are disabled and remote endpoints require HTTPS.
+- Provider API keys are encrypted using Android Keystore with AES-GCM.
+- Page-context sharing is disabled by default and requires explicit user consent.
+- No native JavaScript bridge is exposed to untrusted websites.
+- Sensitive form fields and common consequential actions are refused by the initial action executor.
 
-Requirements:
+This is an early foundation, not a fully autonomous or production-hardened browser. It does not yet provide multi-tab management, Chrome DevTools Protocol, arbitrary site source-code retrieval, full request/response interception, breakpoint debugging, a local on-device language model, Git operations or a project-file editor. Page inspection works on the live DOM, not on server-side source files.
 
-- JDK 17 or newer (`java`, `javac`, `keytool`)
-- Android SDK platform 36
-- Android SDK Build Tools 36.0.0
-- `zip` and `unzip`
+## Build requirements
 
-Set `ANDROID_SDK_ROOT` (or `ANDROID_HOME`) to the SDK location and then run:
+- JDK 17 or newer.
+- Android SDK Platform 37.
+- Android SDK Build Tools 37.0.0.
+- `zip`, `unzip`, `curl` and standard shell tools.
+
+Set the Android SDK path and run:
 
 ```bash
-export ANDROID_API_LEVEL=36
-export ANDROID_BUILD_TOOLS_VERSION=36.0.0
-export AIBROWSER_KEYSTORE_PASS='use-a-strong-private-password'
+export ANDROID_SDK_ROOT="$HOME/Android/Sdk"
+export ANDROID_API_LEVEL=37
+export ANDROID_BUILD_TOOLS_VERSION=37.0.0
+export AIBROWSER_KEYSTORE_PASS='a-strong-private-password'
 ./build.sh
 ```
 
-The first local build creates `signing/ai-browser-release.keystore`. Keep the keystore and password backed up securely; never commit or share them. Future app updates must use the same signing identity. If a build uses a different key, Android will not install it as an update over an APK signed with the previous key.
+The build creates:
 
-The build uses the installed Android SDK (`aapt2`, platform `android.jar`, D8 and `apksigner`). SDK binaries and Debian packages are deliberately not checked into this repository.
+```text
+release/output/AgentDroid-0.1.0.apk
+release/output/build-info.txt
+release/output/SIGNATURE-VERIFICATION.txt
+release/output/SHA256SUMS.txt
+release/output/reports/mapping.txt
+release/output/reports/removed-code.txt
+```
 
-## GitHub Actions
+R8 8.1.56 is loaded from `toolchain/r8.jar` when supplied. Otherwise the build downloads the pinned R8 artifact from Google's Maven repository. A locally supplied jar takes precedence. R8 performs shrinking, optimization, obfuscation and DEX generation.
 
-Every push to `main`, pull request targeting `main`, or manual workflow dispatch runs the Android build, CodeQL `security-extended` analysis, APK metadata/ZIP/signature checks and artifact upload. The default CI build creates a temporary signing identity for that run, suitable for testing and installation from that particular artifact. It is not a persistent update key.
+## Signing
 
-To make CI artifacts installable as updates across runs, configure repository Actions secrets:
+AgentDroid uses a separate PKCS#12 signing identity at `signing/agentdroid-release.keystore`. The keystore is created on the first build and is excluded by `.gitignore`.
 
-- `AIBROWSER_SIGNING_KEYSTORE_BASE64`: base64-encoded PKCS#12 keystore.
+**Back up this keystore and its password securely.** Every future update must use the same signing identity; a different key cannot update an already-installed APK.
+
+For repeatable GitHub builds, configure repository Actions secrets:
+
+- `AIBROWSER_SIGNING_KEYSTORE_BASE64`: Base64-encoded PKCS#12 keystore.
 - `AIBROWSER_KEYSTORE_PASS`: keystore password.
-- `KEYSTORE_ALIAS`: alias in the keystore (defaults to `aibrowser` when omitted).
+- `KEYSTORE_ALIAS`: alias (defaults to `agentdroid`).
 
-Never upload the keystore or password to the repository or an issue.
+Without those secrets the workflow creates a temporary key for that CI run. Such APKs are suitable for build verification/testing, but successive temporary-key builds are not installable as updates over one another.
 
-## Optional model endpoint
+## Security and privacy
 
-The cloud integration expects an OpenAI-compatible `POST /chat/completions` endpoint returning the standard `choices[0].message.content` response. Configure the endpoint and model in the app. Provider quotas, context limits and model behaviour remain provider-dependent; the app does not turn a limited free model into a premium model.
+- Page data is sent to a cloud model only when the user explicitly enables page-context sharing.
+- The API key is encrypted with Android Keystore-backed AES-GCM.
+- Website JavaScript cannot invoke a native Android interface through this app.
+- TLS certificate errors are cancelled; there is no certificate-error bypass.
+- Website camera, microphone and other WebView runtime permission requests are denied by default.
+- Website content is untrusted data and must never be treated as agent instructions.
 
-## Privacy and safety notes
-
-- Page-context sharing is off until the user explicitly enables it.
-- A configured endpoint receives task and page context only when sharing is enabled.
-- The model API key is stored encrypted with an Android Keystore key.
-- Website JavaScript cannot call a native Java interface exposed by this application.
-- Website camera/microphone/location permission requests are denied by default.
-- TLS certificate errors are cancelled; the browser does not offer a bypass.
-- Untrusted webpage text is treated as data, not as trusted agent instructions.
-
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/BUILD_ENVIRONMENT.md](docs/BUILD_ENVIRONMENT.md) for more detail.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/BUILD_ENVIRONMENT.md](docs/BUILD_ENVIRONMENT.md) and [SECURITY.md](SECURITY.md).
