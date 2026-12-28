@@ -32,10 +32,10 @@ AgentDroid/
 
 ## Implemented foundation
 
-- Protected HTTPS Secret URL Protocol with app-generated or manually entered 12-digit and 20-digit control codes.
-- Independent 256-bit device token encrypted with Android Keystore; pairing secrets are hashed by the server.
+- Protected HTTPS Secret URL Protocol: exactly 12 decimal digits start a connection request but never grant access; each requester must pass a separate 20-digit, five-minute, one-time owner approval challenge in the app.
+- Independent 256-bit device token encrypted with Android Keystore; the server stores a SHA-256 digest, and control-code verification uses server-keyed HMAC.
 - Foreground-only HTTPS command polling for remote `crawl`, `inspect`, `audit`, `diagnostics`, `logs` and sanitized `html` commands.
-- Cloudflare Worker + D1 signal server in `bridge/cloudflare/`, including request-ID deduplication and protected result retrieval.
+- Cloudflare Worker + D1 signal server in `bridge/cloudflare/`, including per-request approval state, rejected-session denial, 12-hour session capabilities, request-ID deduplication and protected result retrieval.
 - Optional hosted headless Chrome HTML/Markdown rendering via Cloudflare Browser Run Quick Actions.
 - Single-file assistant command contract: `AGENTDROID_CONTROL.md`.
 
@@ -78,7 +78,7 @@ bash build.sh
 The build creates:
 
 ```text
-release/output/AgentDroid-0.2.0.apk
+release/output/AgentDroid-0.3.1.apk
 release/output/build-info.txt
 release/output/SIGNATURE-VERIFICATION.txt
 release/output/SHA256SUMS.txt
