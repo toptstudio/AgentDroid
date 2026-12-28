@@ -467,6 +467,10 @@ public final class MainActivity extends Activity {
 
     private void runLocalCrawl() {
         if (agentRunning) return;
+        startLocalCrawl();
+    }
+
+    private void startLocalCrawl() {
         agentRunning = true;
         runButton.setText("Stop");
         setStatus("CRAWLING SAME-SITE PAGES…");
@@ -546,7 +550,7 @@ public final class MainActivity extends Activity {
             return;
         }
         if (lower.contains("crawl") || lower.contains("site map") || lower.contains("sitemap") || lower.contains("map this site")) {
-            runLocalCrawl();
+            startLocalCrawl();
             return;
         }
         if (lower.contains("audit") || lower.contains("inspect") || lower.contains("debug") || lower.contains("check this page") || lower.contains("check website")) {
