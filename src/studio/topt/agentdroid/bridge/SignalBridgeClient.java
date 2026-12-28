@@ -51,6 +51,21 @@ public final class SignalBridgeClient {
         return request("POST", endpoint(baseUrl, "/api/device/approval"), deviceToken, null, body);
     }
 
+    public static JSONObject getHistory(String baseUrl, String deviceToken) throws Exception {
+        return get(endpoint(baseUrl, "/api/device/history"), deviceToken);
+    }
+
+    public static JSONObject getBlocklist(String baseUrl, String deviceToken) throws Exception {
+        return get(endpoint(baseUrl, "/api/device/blocklist"), deviceToken);
+    }
+
+    public static JSONObject setBlocked(String baseUrl, String deviceToken, String ip, boolean blocked) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("ip", ip);
+        body.put("action", blocked ? "block" : "unblock");
+        return request("POST", endpoint(baseUrl, "/api/device/block"), deviceToken, null, body);
+    }
+
     private static JSONObject get(String endpoint, String deviceToken) throws Exception {
         HttpURLConnection connection = open(endpoint, "GET", deviceToken, null);
         try {
