@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="studio.topt.ai.browser"
+    package="studio.topt.agentdroid"
     android:versionCode="1"
     android:versionName="0.1.0">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="36" />
+    <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="37" />
 
     <application
         android:allowBackup="false"
@@ -19,7 +19,7 @@
         android:enableOnBackInvokedCallback="true">
 
         <activity
-            android:name="studio.topt.ai.browser.MainActivity"
+            android:name="studio.topt.agentdroid.MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
