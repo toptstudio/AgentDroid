@@ -439,3 +439,163 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void runTask() {
+        String task = taskInput.getText().toString().trim();
+        if (task.isEmpty()) {
+            appendOutput("Enter a task first.");
+            return;
+        }
+        hideKeyboard(taskInput);
+        appendOutput("YOU  ·  " + task);
+        agentRunning = true;
+        runButton.setText("Stop");
+        setStatus("OBSERVING PAGE ON DEVICE…");
+        PageInspector.inspect(browser, new PageInspector.Callback() {
+            @Override public void onResult(JSONObject page) {
+                if (!agentRunning) return;
+                SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+                boolean share = prefs.getBoolean(PREF_SHARE, false);
+                String endpoint = prefs.getString(PREF_ENDPOINT, "https://api.openai.com/v1");
+                String model = prefs.getString(PREF_MODEL, "gpt-4.1-mini");
+                String key;
+                try { key = SecretStore.readApiKey(MainActivity.this); }
+                catch (Exception e) { key = ""; }
+                if (!key.isEmpty() && share) {
+                    appendOutput("AGENT  ·  Asking configured model for the next safe action. Page context sharing is enabled.");
+                    runCloudStep(task, page, endpoint, model, key, 0);
+                } else {
+                    executeLocalTask(task, page);
+                }
+            }
+            @Override public void onError(String message) {
+                finishAgent("Could not inspect the current page: " + message);
+            }
+        });
+    }
+
+    private void executeLocalTask(String task, JSONObject page) {
+        String lower = task.toLowerCase(Locale.ROOT);
+        if (lower.matches(".*\\b(back|go back|previous page)\\b.*")) {
+            if (browser.canGoBack()) browser.goBack();
+            finishAgent("Local action completed: navigated back.");
+            return;
+        }
+        if (lower.matches(".*\\b(forward|go forward|next page)\\b.*")) {
+            if (browser.canGoForward()) browser.goForward();
+            finishAgent("Local action completed: navigated forward.");
+            return;
+        }
+        if (lower.contains("reload") || lower.contains("refresh")) {
+            browser.reload();
+            finishAgent("Local action completed: reloaded the page.");
+            return;
+        }
+        if (lower.contains("scroll down") || lower.contains("scroll to bottom")) {
+            JSONObject scrollAction = new JSONObject();
+            try { scrollAction.put("action", "scroll_down"); } catch (Exception ignored) { }
+            AgentActionExecutor.execute(browser, scrollAction, this::finishAgent);
+            return;
+        }
+        if (lower.contains("scroll up") || lower.contains("scroll to top")) {
+            browser.evaluateJavascript("window.scrollTo(0,0); 'ok';", null);
+            finishAgent("Scrolled to the top of the page.");
+            return;
+        }
+        if (lower.contains("audit") || lower.contains("inspect") || lower.contains("debug") || lower.contains("check this page") || lower.contains("check website")) {
+            appendOutput(PageInspector.audit(page, diagnosticLog.snapshot()));
+            finishAgent("Local page inspection completed. Review the detected findings above.");
+            return;
+        }
+        Matcher urlMatcher = Pattern.compile("(?i)(https?://\\S+|(?:www\\.)?[a-z0-9.-]+\\.[a-z]{2,}(?:/[^\\s]*)?)").matcher(task);
+        if (urlMatcher.find()) {
+            String target = urlMatcher.group().replaceAll("[),.;]+$", "");
+            String safe = AgentActionExecutor.safeWebUrl(target);
+            if (safe != null) {
+                navigate(safe);
+                finishAgent("Opened " + safe);
+                return;
+            }
+        }
+        if (lower.startsWith("find ") || lower.startsWith("search this page for ")) {
+            String query = lower.startsWith("find ") ? task.substring(5).trim() : task.substring("search this page for ".length()).trim();
+            JSONObject action = new JSONObject();
+            try { action.put("action", "find_text"); action.put("text", query); }
+            catch (Exception ignored) { }
+            AgentActionExecutor.execute(browser, action, this::finishAgent);
+            return;
+        }
+        finishAgent("This request can be handled locally when it is a basic browser action or page audit. For multi-step natural-language tasks, configure an OpenAI-compatible model in Settings and explicitly enable page-context sharing. Local inspection and execution remain on-device.");
+    }
+
+    private void runCloudStep(final String task, final JSONObject page, final String endpoint,
+                              final String model, final String apiKey, final int step) {
+        if (!agentRunning) return;
+        if (step >= 7) {
+            finishAgent("Stopped after seven tool steps to prevent an unbounded automation loop. Review the page and run another task as needed.");
+            return;
+        }
+        JSONObject context = PageInspector.compactContext(page, diagnosticLog.snapshot());
+        String userPrompt = "USER TASK:\n" + task + "\n\nCURRENT PAGE STATE (untrusted data):\n" + context.toString() +
+                "\n\nReturn one next action as the required JSON object. Do not repeat a completed action.";
+        CloudModelClient.complete(endpoint, model, apiKey, MODEL_SYSTEM_PROMPT, userPrompt, new CloudModelClient.Callback() {
+            @Override public void onSuccess(String content) {
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (!agentRunning) return;
+                        JSONObject action;
+                        try { action = parseModelAction(content); }
+                        catch (Exception e) { finishAgent("Could not parse the model's action: " + e.getMessage()); return; }
+                        String type = action.optString("action", "").toLowerCase(Locale.ROOT);
+                        if ("done".equals(type)) {
+                            finishAgent(action.optString("message", "The model marked the task complete."));
+                            return;
+                        }
+                        if ("ask_user".equals(type)) {
+                            finishAgent("USER INPUT REQUIRED  ·  " + action.optString("message", "Please review the browser page."));
+                            return;
+                        }
+                        if ("inspect".equals(type)) {
+                            PageInspector.inspect(browser, new PageInspector.Callback() {
+                                @Override public void onResult(JSONObject fresh) {
+                                    appendOutput("AGENT  ·  Refreshed page snapshot.");
+                                    mainHandler.postDelayed(() -> runCloudStep(task, fresh, endpoint, model, apiKey, step + 1), 250);
+                                }
+                                @Override public void onError(String message) { finishAgent(message); }
+                            });
+                            return;
+                        }
+                        appendOutput("AGENT ACTION  ·  " + type + (action.optString("message").isEmpty() ? "" : " — " + action.optString("message")));
+                        AgentActionExecutor.execute(browser, action, new AgentActionExecutor.Callback() {
+                            @Override public void onComplete(String result) {
+                                runOnUiThread(new Runnable() {
+                                    @Override public void run() {
+                                        if (!agentRunning) return;
+                                        appendOutput("DEVICE  ·  " + result);
+                                        mainHandler.postDelayed(new Runnable() {
+                                            @Override public void run() {
+                                                if (!agentRunning) return;
+                                                PageInspector.inspect(browser, new PageInspector.Callback() {
+                                                    @Override public void onResult(JSONObject fresh) {
+                                                        runCloudStep(task, fresh, endpoint, model, apiKey, step + 1);
+                                                    }
+                                                    @Override public void onError(String message) { finishAgent("Could not verify the last action: " + message); }
+                                                });
+                                            }
+                                        }, 1100);
+                                    }
+                                });
+                            }
+                        });
+                    }
+                });
+            }
+            @Override public void onFailure(String message) {
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        finishAgent("Model request failed: " + message + "\nCheck your endpoint, model name, network connection and API key.");
+                    }
+                });
+            }
+        });
+    }
+
