@@ -1,0 +1,124 @@
+name: Android Build and Security Review
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-review:
+    name: Compile, analyze, verify and package APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ANDROID_API_LEVEL: '36'
+      ANDROID_BUILD_TOOLS_VERSION: '36.0.0'
+      APP_VERSION_NAME: '0.1.0'
+      APP_VERSION_CODE: '1'
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform and build tools
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-${ANDROID_API_LEVEL}" \
+            "build-tools;${ANDROID_BUILD_TOOLS_VERSION}"
+
+      - name: Initialize CodeQL security-extended analysis
+        uses: github/codeql-action/init@v4
+        with:
+          languages: java
+          build-mode: manual
+          queries: security-extended
+
+      - name: Run source policy checks
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash -n build.sh
+          bash -n scripts/source-policy-checks.sh
+          ./scripts/source-policy-checks.sh
+
+      - name: Prepare signing identity
+        shell: bash
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.AIBROWSER_SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_PASSWORD: ${{ secrets.AIBROWSER_KEYSTORE_PASS }}
+          SIGNING_ALIAS: ${{ secrets.KEYSTORE_ALIAS }}
+        run: |
+          set -Eeuo pipefail
+          mkdir -p signing
+          if [[ -n "$SIGNING_KEYSTORE_BASE64" ]]; then
+            [[ -n "$SIGNING_PASSWORD" ]] || { echo 'AIBROWSER_KEYSTORE_PASS is required when a persistent keystore secret is supplied.' >&2; exit 1; }
+            printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > signing/ai-browser-release.keystore
+            test -s signing/ai-browser-release.keystore
+            echo 'Persistent repository signing identity loaded.'
+          else
+            SIGNING_PASSWORD="$(openssl rand -hex 32)"
+            echo 'Using a temporary signing identity for this CI run.'
+          fi
+          echo "AIBROWSER_KEYSTORE_PASS=$SIGNING_PASSWORD" >> "$GITHUB_ENV"
+          if [[ -n "$SIGNING_ALIAS" ]]; then echo "KEYSTORE_ALIAS=$SIGNING_ALIAS" >> "$GITHUB_ENV"; fi
+          echo "SIGNING_KEYSTORE=$GITHUB_WORKSPACE/signing/ai-browser-release.keystore" >> "$GITHUB_ENV"
+
+      - name: Build and sign APK
+        shell: bash
+        run: ./build.sh
+
+      - name: Verify package metadata and DEX
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          APK="release/output/AgentDroid-${APP_VERSION_NAME}.apk"
+          test -s "$APK"
+          AAPT2="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS_VERSION}/aapt2"
+          APKSIGNER="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS_VERSION}/apksigner"
+          BADGING="$($AAPT2 dump badging "$APK")"
+          grep -Fq "package: name='studio.topt.ai.browser'" <<< "$BADGING"
+          grep -Fq "versionCode='${APP_VERSION_CODE}' versionName='${APP_VERSION_NAME}'" <<< "$BADGING"
+          grep -Fq "minSdkVersion:'23'" <<< "$BADGING"
+          grep -Fq "targetSdkVersion:'${ANDROID_API_LEVEL}'" <<< "$BADGING"
+          unzip -Z1 "$APK" | grep -Eq '^classes[0-9]*[.]dex$'
+          unzip -t "$APK" >/dev/null
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+
+      - name: Analyze Java source with CodeQL
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: '/language:java'
+
+      - name: Upload verified APK and checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: AgentDroid-${{ github.sha }}
+          path: |
+            release/output/*.apk
+            release/output/SIGNATURE-VERIFICATION.txt
+            release/output/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
