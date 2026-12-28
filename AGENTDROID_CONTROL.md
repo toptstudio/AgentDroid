@@ -108,7 +108,7 @@ From `bridge/cloudflare/`:
 
 Pairing again with the SETUP_CODE replaces the stored control-code and device-token hashes, invalidating the previous device token and control URL.
 
-The Worker root deliberately returns 404. D1 stores only SHA-256 credential hashes, job metadata and bounded result payloads. Authentication failures are rate-limited by a hashed client IP. Responses use no-store and no-referrer headers.
+The Worker root deliberately returns 404. D1 stores a server-keyed HMAC-SHA-256 control-code digest, a SHA-256 device-token digest, job metadata and bounded result payloads. The setup secret remains a Cloudflare Worker secret, not a D1 value. Authentication failures are rate-limited by a hashed client IP. Responses use no-store and no-referrer headers.
 
 ## 7. Cloudflare headless Chrome
 
