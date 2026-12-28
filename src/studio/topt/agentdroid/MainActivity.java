@@ -599,3 +599,222 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private JSONObject parseModelAction(String raw) throws Exception {
+        String text = raw.trim();
+        int start = text.indexOf('{');
+        int end = text.lastIndexOf('}');
+        if (start >= 0 && end > start) text = text.substring(start, end + 1);
+        JSONObject action = new JSONObject(text);
+        String type = action.optString("action", "").toLowerCase(Locale.ROOT);
+        String[] allowed = {"navigate", "back", "forward", "reload", "scroll_down", "scroll_up", "click", "type", "find_text", "inspect", "done", "ask_user"};
+        for (String candidate : allowed) if (candidate.equals(type)) return action;
+        throw new IllegalArgumentException("Unsupported action '" + type + "'.");
+    }
+
+    private void stopAgent() {
+        agentRunning = false;
+        runButton.setText("Run task");
+        setStatus("AGENT STOPPED BY USER");
+        appendOutput("Agent stopped. No additional browser actions will be executed.");
+    }
+
+    private void finishAgent(String message) {
+        agentRunning = false;
+        runButton.setText("Run task");
+        setStatus("LOCAL EXECUTOR  ·  READY");
+        appendOutput("RESULT  ·  " + message);
+    }
+
+    private void showModelSettings() {
+        final SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(18), dp(10), dp(18), dp(4));
+
+        TextView description = new TextView(this);
+        description.setText("Connect an OpenAI-compatible model. Local inspection and browser actions stay on this Android device. Page data is private unless you enable sharing below.");
+        description.setTextColor(Color.rgb(80, 93, 114));
+        description.setTextSize(12);
+        form.addView(description, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        EditText endpoint = settingsField("Model endpoint", prefs.getString(PREF_ENDPOINT, "https://api.openai.com/v1"), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        form.addView(endpoint);
+        EditText model = settingsField("Model name", prefs.getString(PREF_MODEL, "gpt-4.1-mini"), InputType.TYPE_CLASS_TEXT);
+        form.addView(model);
+        String existingKey;
+        try { existingKey = SecretStore.readApiKey(this); } catch (Exception e) { existingKey = ""; }
+        EditText apiKey = settingsField(existingKey.isEmpty() ? "API key (optional for local providers)" : "API key (stored encrypted on this device)", existingKey, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        form.addView(apiKey);
+
+        CheckBox share = new CheckBox(this);
+        share.setText("Allow sending current page text, inspected HTML and browser errors to this model");
+        share.setTextSize(12);
+        share.setTextColor(Color.rgb(48, 61, 82));
+        share.setChecked(prefs.getBoolean(PREF_SHARE, false));
+        form.addView(share, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView warning = new TextView(this);
+        warning.setText("Use HTTPS for remote model services. Plain HTTP is allowed only for a loopback model with no API key. The browser never exposes a native Java bridge to websites. Never share credentials or sensitive pages with an untrusted model.");
+        warning.setTextColor(Color.rgb(111, 121, 139));
+        warning.setTextSize(11);
+        warning.setPadding(0, dp(8), 0, 0);
+        form.addView(warning);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("AI model settings")
+                .setView(scroll)
+                .setNegativeButton("Cancel", null)
+                .setNeutralButton("Clear key", null)
+                .setPositiveButton("Save", null)
+                .create();
+        dialog.setOnShowListener(d -> {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                String base = endpoint.getText().toString().trim();
+                String modelName = model.getText().toString().trim();
+                String key = apiKey.getText().toString().trim();
+                if (base.isEmpty() || modelName.isEmpty()) {
+                    endpoint.setError(base.isEmpty() ? "Endpoint is required" : null);
+                    model.setError(modelName.isEmpty() ? "Model name is required" : null);
+                    return;
+                }
+                Uri uri = Uri.parse(base);
+                String scheme = uri.getScheme();
+                String host = uri.getHost();
+                boolean https = "https".equalsIgnoreCase(scheme);
+                boolean loopbackHttp = "http".equalsIgnoreCase(scheme) && host != null
+                        && ("localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host) || "::1".equals(host))
+                        && key.isEmpty();
+                if (host == null || !(https || loopbackHttp) || uri.getUserInfo() != null) {
+                    endpoint.setError("Use HTTPS for remote endpoints. HTTP is allowed only for localhost without an API key.");
+                    return;
+                }
+                try {
+                    SecretStore.saveApiKey(MainActivity.this, key);
+                    prefs.edit().putString(PREF_ENDPOINT, base).putString(PREF_MODEL, modelName)
+                            .putBoolean(PREF_SHARE, share.isChecked()).apply();
+                    appendOutput("Model settings saved. Page context sharing is " + (share.isChecked() ? "enabled" : "disabled") + ".");
+                    dialog.dismiss();
+                } catch (Exception e) {
+                    endpoint.setError("Could not store the API key securely: " + e.getMessage());
+                }
+            });
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+                SecretStore.clearApiKey(MainActivity.this);
+                apiKey.setText("");
+                appendOutput("Stored model API key cleared from this device.");
+            });
+        });
+        dialog.show();
+    }
+
+    private EditText settingsField(String label, String value, int inputType) {
+        EditText field = new EditText(this);
+        field.setSingleLine(true);
+        field.setTextSize(13);
+        field.setTextColor(Color.rgb(24, 34, 53));
+        field.setHint(label);
+        field.setInputType(inputType);
+        field.setText(value);
+        field.setPadding(dp(10), 0, dp(10), 0);
+        field.setBackground(cardBackground(Color.rgb(246, 248, 252), 9));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        params.topMargin = dp(10);
+        field.setLayoutParams(params);
+        return field;
+    }
+
+    private void appendOutput(String message) {
+        if (agentOutput == null) return;
+        String old = agentOutput.getText().toString();
+        String next = (old.isEmpty() ? "" : old + "\n\n") + message;
+        if (next.length() > 14000) next = next.substring(next.length() - 14000);
+        agentOutput.setText(next);
+        agentOutput.post(() -> {
+            ViewParentScroller.scrollToBottom(agentOutput);
+        });
+    }
+
+    private void setStatus(String status) {
+        if (agentStatus != null) agentStatus.setText(status);
+    }
+
+    private int countEventType(String type) {
+        int count = 0;
+        for (String event : diagnosticLog.snapshot()) if (event.contains("  " + type + "  ")) count++;
+        return count;
+    }
+
+    private void hideKeyboard(View view) {
+        try {
+            InputMethodManager manager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (manager != null) manager.hideSoftInputFromWindow(view.getWindowToken(), 0);
+        } catch (Exception ignored) { }
+    }
+
+    private Button smallButton(String text, boolean filled) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setAllCaps(false);
+        button.setTextSize(12);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setPadding(dp(7), 0, dp(7), 0);
+        button.setTextColor(filled ? Color.rgb(22, 101, 97) : Color.rgb(77, 91, 112));
+        button.setBackground(cardBackground(filled ? Color.rgb(225, 245, 242) : Color.rgb(241, 244, 249), 9));
+        return button;
+    }
+
+    private GradientDrawable cardBackground(int color, int radiusDp) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(dp(radiusDp));
+        drawable.setStroke(dp(1), Color.rgb(231, 236, 244));
+        return drawable;
+    }
+
+    private int dp(float value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private String shortUrl(String url) {
+        if (url == null) return "";
+        String value = url.replaceFirst("^https?://", "");
+        return value.length() > 68 ? value.substring(0, 65) + "…" : value;
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        outState.putString("current_url", currentUrl);
+        super.onSaveInstanceState(outState);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (browser != null && browser.canGoBack()) browser.goBack();
+        else super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        agentRunning = false;
+        if (browser != null) {
+            browser.stopLoading();
+            browser.loadUrl("about:blank");
+            browser.removeAllViews();
+            browser.destroy();
+            browser = null;
+        }
+        super.onDestroy();
+    }
+
+    private static final class ViewParentScroller {
+        static void scrollToBottom(View view) {
+            if (view.getParent() instanceof ScrollView) {
+                ((ScrollView) view.getParent()).post(() -> ((ScrollView) view.getParent()).fullScroll(View.FOCUS_DOWN));
+            }
+        }
+    }
+}
