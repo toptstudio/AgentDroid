@@ -3,6 +3,7 @@ package studio.topt.agentdroid;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -38,13 +39,17 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import studio.topt.agentdroid.agent.AgentActionExecutor;
+import studio.topt.agentdroid.bridge.SignalBridgeClient;
 import studio.topt.agentdroid.agent.CloudModelClient;
 import studio.topt.agentdroid.browser.PageInspector;
 import studio.topt.agentdroid.security.SecretStore;
@@ -85,6 +90,11 @@ public final class MainActivity extends Activity {
     private boolean agentRunning;
     private boolean darkTheme;
     private String currentUrl = HOME_URL;
+    private final ExecutorService signalExecutor = Executors.newSingleThreadExecutor();
+    private boolean signalPolling;
+    private boolean signalPollInFlight;
+    private boolean signalJobActive;
+    private Runnable signalPollRunnable;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -127,6 +137,11 @@ public final class MainActivity extends Activity {
         localTag.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         localTag.setGravity(Gravity.CENTER_VERTICAL);
         brandBar.addView(localTag, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+        Button signal = smallButton("Signal", false);
+        signal.setOnClickListener(v -> startActivity(new Intent(MainActivity.this, SignalSettingsActivity.class)));
+        LinearLayout.LayoutParams signalParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+        signalParams.leftMargin = dp(5);
+        brandBar.addView(signal, signalParams);
         Button theme = smallButton("Theme", false);
         theme.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showThemePicker(); }
@@ -712,6 +727,163 @@ public final class MainActivity extends Activity {
         appendOutput("RESULT  ·  " + message);
     }
 
+    private void startSignalPolling() {
+        if (signalPolling) return;
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String base = prefs.getString("signal_bridge_url", "");
+        String token;
+        try { token = studio.topt.agentdroid.security.BridgeCredentialStore.readDeviceToken(this); }
+        catch (Exception e) { return; }
+        if (SignalBridgeClient.normalizeBaseUrl(base) == null || token.isEmpty()) return;
+        signalPolling = true;
+        signalPollRunnable = new Runnable() {
+            @Override public void run() { pollSignalBridge(); }
+        };
+        mainHandler.post(signalPollRunnable);
+    }
+
+    private void stopSignalPolling() {
+        signalPolling = false;
+        if (signalPollRunnable != null) mainHandler.removeCallbacks(signalPollRunnable);
+    }
+
+    private void scheduleSignalPoll(long delayMs) {
+        if (signalPolling && signalPollRunnable != null) {
+            mainHandler.removeCallbacks(signalPollRunnable);
+            mainHandler.postDelayed(signalPollRunnable, delayMs);
+        }
+    }
+
+    private void pollSignalBridge() {
+        if (!signalPolling) return;
+        if (signalJobActive || signalPollInFlight) {
+            scheduleSignalPoll(4000);
+            return;
+        }
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String base = prefs.getString("signal_bridge_url", "");
+        String token;
+        try { token = studio.topt.agentdroid.security.BridgeCredentialStore.readDeviceToken(this); }
+        catch (Exception e) { return; }
+        signalPollInFlight = true;
+        signalExecutor.execute(() -> {
+            JSONObject job = null;
+            String failure = null;
+            try { job = SignalBridgeClient.poll(base, token); }
+            catch (Exception e) { failure = e.getMessage(); }
+            final JSONObject received = job;
+            final String error = failure;
+            runOnUiThread(() -> {
+                signalPollInFlight = false;
+                if (!signalPolling) return;
+                if (received != null) handleSignalJob(received);
+                else if (error != null && !error.isEmpty()) setStatus("SIGNAL BRIDGE · RETRYING");
+                scheduleSignalPoll(signalJobActive ? 4000 : 6000);
+            });
+        });
+    }
+
+    private void handleSignalJob(JSONObject job) {
+        final String jobId = job.optString("job_id", "");
+        final String command = job.optString("command", "").toLowerCase(Locale.ROOT);
+        if (jobId.isEmpty()) return;
+        signalJobActive = true;
+        setStatus("REMOTE SIGNAL · " + command.toUpperCase(Locale.ROOT));
+        appendOutput("REMOTE COMMAND · " + command + " · " + jobId);
+        if ("diagnostics".equals(command) || "logs".equals(command)) {
+            JSONArray events = new JSONArray();
+            for (String event : diagnosticLog.snapshot()) events.put(event);
+            JSONObject result = new JSONObject();
+            try {
+                result.put("events", events);
+                result.put("count", events.length());
+                result.put("url", currentUrl);
+            } catch (Exception ignored) { }
+            postSignalResult(jobId, true, result, "");
+            return;
+        }
+        if ("crawl".equals(command)) {
+            PageInspector.crawlSameOrigin(browser, new PageInspector.CrawlCallback() {
+                @Override public void onResult(JSONObject crawl) {
+                    postSignalResult(jobId, true, crawl, "");
+                }
+                @Override public void onError(String message) {
+                    postSignalResult(jobId, false, new JSONObject(), message);
+                }
+            });
+            return;
+        }
+        if ("inspect".equals(command) || "audit".equals(command) || "html".equals(command)) {
+            PageInspector.inspect(browser, new PageInspector.Callback() {
+                @Override public void onResult(JSONObject page) {
+                    JSONObject result = new JSONObject();
+                    try {
+                        result.put("url", page.optString("url", currentUrl));
+                        result.put("title", page.optString("title", ""));
+                        if ("html".equals(command)) {
+                            String html = page.optString("html", "");
+                            boolean truncated = html.length() > 180000;
+                            result.put("html", truncated ? html.substring(0, 180000) : html);
+                            result.put("truncated", truncated);
+                            result.put("source", "AgentDroid sanitized live WebView DOM");
+                        } else if ("audit".equals(command)) {
+                            result.put("report", PageInspector.audit(page, diagnosticLog.snapshot()));
+                        } else {
+                            result.put("page", PageInspector.compactContext(page, diagnosticLog.snapshot()));
+                        }
+                    } catch (Exception e) {
+                        postSignalResult(jobId, false, result, e.getMessage());
+                        return;
+                    }
+                    postSignalResult(jobId, true, result, "");
+                }
+                @Override public void onError(String message) {
+                    postSignalResult(jobId, false, new JSONObject(), message);
+                }
+            });
+            return;
+        }
+        postSignalResult(jobId, false, new JSONObject(), "Unsupported AgentDroid phone command: " + command);
+    }
+
+    private void postSignalResult(String jobId, boolean success, JSONObject result, String error) {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String base = prefs.getString("signal_bridge_url", "");
+        String token;
+        try { token = studio.topt.agentdroid.security.BridgeCredentialStore.readDeviceToken(this); }
+        catch (Exception e) { token = ""; }
+        final String deviceToken = token;
+        signalExecutor.execute(() -> {
+            String failure = null;
+            try { SignalBridgeClient.complete(base, deviceToken, jobId, success, result, error); }
+            catch (Exception e) { failure = e.getMessage(); }
+            final String uploadError = failure;
+            runOnUiThread(() -> {
+                signalJobActive = false;
+                if (uploadError == null) {
+                    appendOutput("REMOTE RESULT · " + jobId + " · " + (success ? "completed" : "failed"));
+                    setStatus("SIGNAL BRIDGE · READY");
+                } else {
+                    appendOutput("REMOTE RESULT UPLOAD FAILED · " + uploadError);
+                    setStatus("SIGNAL BRIDGE · UPLOAD ERROR");
+                }
+                scheduleSignalPoll(1200);
+            });
+        });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        startSignalPolling();
+    }
+
+    @Override
+    protected void onPause() {
+        stopSignalPolling();
+        super.onPause();
+    }
+
     private void showModelSettings() {
         final SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         LinearLayout form = new LinearLayout(this);
@@ -963,6 +1135,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         agentRunning = false;
+        stopSignalPolling();
+        signalExecutor.shutdownNow();
         PageInspector.cancelCrawl(browser);
         if (browser != null) {
             browser.stopLoading();
