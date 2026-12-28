@@ -22,6 +22,10 @@ AgentDroid uses a small shell build pipeline with the installed Android SDK. It 
 
 The script reads `ANDROID_SDK_ROOT` (or `ANDROID_HOME`), `ANDROID_API_LEVEL` and `ANDROID_BUILD_TOOLS_VERSION`. The defaults target API 36 and Build Tools 36.0.0.
 
+## OpenAI Responses API and web search
+
+When the configured endpoint host is `api.openai.com`, AgentDroid uses `/v1/responses`, the built-in `web_search` tool and a strict `browser_action` function schema. Other HTTPS-compatible endpoints continue to use Chat Completions for interoperability. API keys remain stored in Android Keystore and are sent only to the configured model provider.
+
 ## Browser agent and crawling
 
 The browser agent uses structured live-DOM observations and a small allow-listed action set rather than unrestricted generated JavaScript. Same-site crawling is GET-only, restricted to the active page origin, capped at five HTML pages and one link depth, and excludes forms, scripts, hidden nodes and common secret-bearing URL parameters. Cross-origin links are reported but never fetched by the crawler. Page-context sharing with a cloud model is opt-in.
