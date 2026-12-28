@@ -169,14 +169,14 @@ public final class MainActivity extends Activity {
     private LinearLayout buildBrowserPane() {
         LinearLayout pane = new LinearLayout(this);
         pane.setOrientation(LinearLayout.VERTICAL);
-        pane.setBackground(cardBackground(Color.WHITE, 16));
+        pane.setBackground(cardBackground(colorSurface(), 16));
         pane.setClipToOutline(true);
 
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setOrientation(LinearLayout.HORIZONTAL);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
         toolbar.setPadding(dp(7), dp(7), dp(7), dp(5));
-        toolbar.setBackgroundColor(Color.WHITE);
+        toolbar.setBackgroundColor(colorSurface());
         Button back = smallButton("‹", true);
         back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (browser.canGoBack()) browser.goBack(); } });
         toolbar.addView(back, new LinearLayout.LayoutParams(dp(38), dp(38)));
@@ -189,13 +189,13 @@ public final class MainActivity extends Activity {
         addressInput = new EditText(this);
         addressInput.setSingleLine(true);
         addressInput.setTextSize(13);
-        addressInput.setTextColor(Color.rgb(24, 34, 53));
-        addressInput.setHintTextColor(Color.rgb(119, 132, 153));
+        addressInput.setTextColor(colorTextPrimary());
+        addressInput.setHintTextColor(colorTextSecondary());
         addressInput.setHint("Search or enter website address");
         addressInput.setPadding(dp(10), 0, dp(10), 0);
         addressInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         addressInput.setImeOptions(EditorInfo.IME_ACTION_GO);
-        addressInput.setBackground(cardBackground(Color.rgb(242, 245, 250), 10));
+        addressInput.setBackground(cardBackground(colorField(), 10));
         addressInput.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_GO || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
                 loadAddress();
@@ -216,21 +216,21 @@ public final class MainActivity extends Activity {
         pageProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         pageProgress.setMax(100);
         pageProgress.setProgress(0);
-        pageProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.rgb(22, 142, 134)));
-        pageProgress.setBackgroundColor(Color.rgb(231, 236, 244));
+        pageProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(colorAccent()));
+        pageProgress.setBackgroundColor(colorBorder());
         pane.addView(pageProgress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
 
         pageStatus = new TextView(this);
         pageStatus.setText("Starting browser…");
         pageStatus.setTextSize(10);
-        pageStatus.setTextColor(Color.rgb(94, 108, 130));
+        pageStatus.setTextColor(colorTextSecondary());
         pageStatus.setSingleLine(true);
         pageStatus.setPadding(dp(12), dp(4), dp(12), dp(4));
-        pageStatus.setBackgroundColor(Color.WHITE);
+        pageStatus.setBackgroundColor(colorSurface());
         pane.addView(pageStatus, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
 
         browser = new WebView(this);
-        browser.setBackgroundColor(Color.WHITE);
+        browser.setBackgroundColor(colorSurface());
         browser.setOverScrollMode(View.OVER_SCROLL_NEVER);
         pane.addView(browser, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return pane;
@@ -240,7 +240,7 @@ public final class MainActivity extends Activity {
         LinearLayout pane = new LinearLayout(this);
         pane.setOrientation(LinearLayout.VERTICAL);
         pane.setPadding(dp(12), dp(10), dp(12), dp(10));
-        pane.setBackground(cardBackground(Color.rgb(255, 255, 255), 16));
+        pane.setBackground(cardBackground(colorSurface(), 16));
         pane.setClipToOutline(true);
 
         LinearLayout header = new LinearLayout(this);
@@ -249,7 +249,7 @@ public final class MainActivity extends Activity {
         TextView title = new TextView(this);
         title.setText("Agent workspace");
         title.setTextSize(15);
-        title.setTextColor(Color.rgb(24, 34, 53));
+        title.setTextColor(colorTextPrimary());
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, dp(30), 1f));
         Button inspect = smallButton("Inspect", true);
@@ -261,15 +261,15 @@ public final class MainActivity extends Activity {
         agentStatus.setText("LOCAL EXECUTOR  ·  READY");
         agentStatus.setTextSize(9);
         agentStatus.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        agentStatus.setTextColor(Color.rgb(22, 142, 134));
+        agentStatus.setTextColor(colorAccent());
         agentStatus.setPadding(dp(2), dp(2), dp(2), dp(5));
         pane.addView(agentStatus, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(22)));
 
         ScrollView outputScroll = new ScrollView(this);
         outputScroll.setFillViewport(true);
-        outputScroll.setBackground(cardBackground(Color.rgb(246, 248, 252), 10));
+        outputScroll.setBackground(cardBackground(colorField(), 10));
         agentOutput = new TextView(this);
-        agentOutput.setTextColor(Color.rgb(48, 61, 82));
+        agentOutput.setTextColor(colorTextPrimary());
         agentOutput.setTextSize(11);
         agentOutput.setLineSpacing(dp(2), 1f);
         agentOutput.setPadding(dp(10), dp(9), dp(10), dp(9));
@@ -279,14 +279,14 @@ public final class MainActivity extends Activity {
 
         taskInput = new EditText(this);
         taskInput.setTextSize(13);
-        taskInput.setTextColor(Color.rgb(24, 34, 53));
-        taskInput.setHintTextColor(Color.rgb(119, 132, 153));
+        taskInput.setTextColor(colorTextPrimary());
+        taskInput.setHintTextColor(colorTextSecondary());
         taskInput.setHint("Ask the agent to inspect, debug or control this page…");
         taskInput.setMinLines(2);
         taskInput.setMaxLines(3);
         taskInput.setGravity(Gravity.TOP | Gravity.START);
         taskInput.setPadding(dp(10), dp(8), dp(10), dp(8));
-        taskInput.setBackground(cardBackground(Color.rgb(246, 248, 252), 10));
+        taskInput.setBackground(cardBackground(colorField(), 10));
         pane.addView(taskInput, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(70)));
 
         LinearLayout actions = new LinearLayout(this);
@@ -649,7 +649,7 @@ public final class MainActivity extends Activity {
 
         TextView description = new TextView(this);
         description.setText("Connect an OpenAI-compatible model. Local inspection and browser actions stay on this Android device. Page data is private unless you enable sharing below.");
-        description.setTextColor(Color.rgb(80, 93, 114));
+        description.setTextColor(colorTextSecondary());
         description.setTextSize(12);
         form.addView(description, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -665,13 +665,13 @@ public final class MainActivity extends Activity {
         CheckBox share = new CheckBox(this);
         share.setText("Allow sending current page text, inspected HTML and browser errors to this model");
         share.setTextSize(12);
-        share.setTextColor(Color.rgb(48, 61, 82));
+        share.setTextColor(colorTextPrimary());
         share.setChecked(prefs.getBoolean(PREF_SHARE, false));
         form.addView(share, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView warning = new TextView(this);
         warning.setText("Use HTTPS for remote model services. Plain HTTP is allowed only for a loopback model with no API key. The browser never exposes a native Java bridge to websites. Never share credentials or sensitive pages with an untrusted model.");
-        warning.setTextColor(Color.rgb(111, 121, 139));
+        warning.setTextColor(colorTextSecondary());
         warning.setTextSize(11);
         warning.setPadding(0, dp(8), 0, 0);
         form.addView(warning);
@@ -729,12 +729,12 @@ public final class MainActivity extends Activity {
         EditText field = new EditText(this);
         field.setSingleLine(true);
         field.setTextSize(13);
-        field.setTextColor(Color.rgb(24, 34, 53));
+        field.setTextColor(colorTextPrimary());
         field.setHint(label);
         field.setInputType(inputType);
         field.setText(value);
         field.setPadding(dp(10), 0, dp(10), 0);
-        field.setBackground(cardBackground(Color.rgb(246, 248, 252), 9));
+        field.setBackground(cardBackground(colorField(), 9));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
         params.topMargin = dp(10);
         field.setLayoutParams(params);
@@ -778,8 +778,8 @@ public final class MainActivity extends Activity {
         button.setMinWidth(0);
         button.setMinimumWidth(0);
         button.setPadding(dp(7), 0, dp(7), 0);
-        button.setTextColor(filled ? Color.rgb(22, 101, 97) : Color.rgb(77, 91, 112));
-        button.setBackground(cardBackground(filled ? Color.rgb(225, 245, 242) : Color.rgb(241, 244, 249), 9));
+        button.setTextColor(filled ? colorAccentText() : colorTextSecondary());
+        button.setBackground(cardBackground(filled ? colorAccentSurface() : colorButtonSurface(), 9));
         return button;
     }
 
@@ -787,7 +787,7 @@ public final class MainActivity extends Activity {
         GradientDrawable drawable = new GradientDrawable();
         drawable.setColor(color);
         drawable.setCornerRadius(dp(radiusDp));
-        drawable.setStroke(dp(1), Color.rgb(231, 236, 244));
+        drawable.setStroke(dp(1), colorBorder());
         return drawable;
     }
 
