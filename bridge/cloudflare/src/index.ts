@@ -45,6 +45,17 @@ async function sha256(value: string): Promise<string> {
   return bytesToHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
 }
 
+async function controlDigest(env: Env, value: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(env.SETUP_CODE),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  return bytesToHex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value)));
+}
+
 function constantTimeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
@@ -88,7 +99,7 @@ function safePublicUrl(value: string): URL | null {
 
 async function failedAttempt(request: Request, env: Env): Promise<boolean> {
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-  const ipHash = await sha256(ip);
+  const ipHash = await sha256(env.SETUP_CODE + ":" + ip);
   const now = Date.now();
   const row = await env.DB.prepare(
     "INSERT INTO auth_limits (ip_hash, window_started, attempts) VALUES (?, ?, 1) " +
@@ -107,7 +118,7 @@ async function getConfig(env: Env): Promise<any> {
 async function authorizeControl(request: Request, env: Env, code: string): Promise<any | null> {
   const config = await getConfig(env);
   if (!config) return null;
-  const supplied = await sha256(code);
+  const supplied = await controlDigest(env, code);
   if (!constantTimeEqual(supplied, String(config.control_hash))) {
     if (await failedAttempt(request, env)) return { rateLimited: true };
     return null;
@@ -198,7 +209,7 @@ export default {
       await env.DB.prepare(
         "INSERT INTO bridge_config (id, control_hash, device_hash, created_at, last_seen) VALUES (1, ?, ?, ?, NULL) " +
         "ON CONFLICT(id) DO UPDATE SET control_hash = excluded.control_hash, device_hash = excluded.device_hash, created_at = excluded.created_at, last_seen = NULL"
-      ).bind(await sha256(controlCode), await sha256(deviceToken), now).run();
+      ).bind(await controlDigest(env, controlCode), await sha256(deviceToken), now).run();
       return json({ paired: true, control_digits: controlCode.length, device_token_saved: true });
     }
 
