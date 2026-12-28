@@ -1,6 +1,6 @@
 # Build environment
 
-AgentDroid uses a small shell build pipeline with the installed Android SDK. It does not rely on Gradle or check the SDK into the repository.
+AgentDroid uses a small shell build pipeline with the installed Android SDK. It does not rely on Gradle or check the SDK into the repository. The UI supports system/light/dark appearance, and the Activity handles status/navigation bar and display-cutout insets for Android 15+ edge-to-edge enforcement.
 
 ## Toolchain
 
@@ -21,6 +21,10 @@ AgentDroid uses a small shell build pipeline with the installed Android SDK. It 
 - `zip`, `unzip`, `curl`, `sha256sum`.
 
 The script reads `ANDROID_SDK_ROOT` (or `ANDROID_HOME`), `ANDROID_API_LEVEL` and `ANDROID_BUILD_TOOLS_VERSION`. The defaults target API 36 and Build Tools 36.0.0.
+
+## Browser agent and crawling
+
+The browser agent uses structured live-DOM observations and a small allow-listed action set rather than unrestricted generated JavaScript. Same-site crawling is GET-only, restricted to the active page origin, capped at five HTML pages and one link depth, and excludes forms, scripts, hidden nodes and common secret-bearing URL parameters. Cross-origin links are reported but never fetched by the crawler. Page-context sharing with a cloud model is opt-in.
 
 ## R8
 
