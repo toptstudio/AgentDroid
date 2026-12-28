@@ -169,6 +169,7 @@ export default {
     if (path === "/api/pair" && request.method === "POST") {
       if (!env.SETUP_CODE) return json({ error: "Server pairing is not configured." }, 503);
       if (!constantTimeEqual(request.headers.get("X-Setup-Code") || "", env.SETUP_CODE)) {
+        if (await failedAttempt(request, env)) return json({ error: "Too many failed pairing attempts. Try again later." }, 429);
         return json({ error: "Pairing rejected." }, 403);
       }
       let body: any;
@@ -187,7 +188,12 @@ export default {
 
     if (path === "/api/device/next" && request.method === "GET") {
       if (!await authorizeDevice(request, env)) return json({ error: "Device authentication failed." }, 401);
-      await env.DB.prepare("UPDATE bridge_config SET last_seen = ? WHERE id = 1").bind(Date.now()).run();
+      const heartbeatAt = Date.now();
+      await env.DB.prepare("UPDATE bridge_config SET last_seen = ? WHERE id = 1").bind(heartbeatAt).run();
+      await env.DB.prepare(
+        "UPDATE jobs SET status = 'failed', error_text = 'Phone task expired. Reopen AgentDroid and submit a new request.', updated_at = ? " +
+        "WHERE status = 'running' AND command IN ('crawl', 'inspect', 'audit', 'diagnostics', 'logs', 'html') AND updated_at < ?"
+      ).bind(heartbeatAt, heartbeatAt - 600000).run();
       const job = await env.DB.prepare(
         "UPDATE jobs SET status = 'running', updated_at = ? " +
         "WHERE job_id = (SELECT job_id FROM jobs WHERE status = 'queued' ORDER BY created_at LIMIT 1) " +
