@@ -43,6 +43,9 @@ public final class SignalBridgeClient {
         body.put("status", success ? "completed" : "failed");
         body.put("result", result == null ? JSONObject.NULL : result);
         body.put("error", error == null ? "" : error);
+        if (body.toString().getBytes(StandardCharsets.UTF_8).length > 220000) {
+            throw new IllegalArgumentException("Result is too large for the signal bridge. Use a narrower inspection.");
+        }
         return request("POST", endpoint(baseUrl, "/api/device/result"), deviceToken, null, body);
     }
 
