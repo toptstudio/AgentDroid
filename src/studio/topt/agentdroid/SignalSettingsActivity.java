@@ -1,21 +1,19 @@
 package studio.topt.agentdroid;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.text.InputFilter;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -23,6 +21,8 @@ import android.widget.Toast;
 import org.json.JSONObject;
 
 import java.security.SecureRandom;
+import java.util.Arrays;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -35,8 +35,6 @@ public final class SignalSettingsActivity extends Activity {
     private EditText baseUrl;
     private EditText controlCode;
     private EditText setupCode;
-    private RadioButton twelveDigits;
-    private RadioButton twentyDigits;
     private TextView status;
     private TextView accessUrl;
     private Button pairButton;
@@ -63,70 +61,46 @@ public final class SignalSettingsActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         root.addView(title);
 
-        TextView explanation = text("Pair this Android app with your private HTTPS Worker. The control code is the secret you may share with ChatGPT. The device token stays encrypted on this phone.");
-        root.addView(explanation);
+        root.addView(text("Create a private URL for ChatGPT. Opening that URL only starts a pending approval. It does not grant access. Each requester receives a separate one-time 20-digit challenge that you must enter in AgentDroid and explicitly accept."));
 
         root.addView(label("Cloudflare Worker HTTPS URL"));
         baseUrl = field("https://your-worker.workers.dev", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         root.addView(baseUrl);
 
-        root.addView(label("Control code length"));
-        RadioGroup modes = new RadioGroup(this);
-        modes.setOrientation(RadioGroup.HORIZONTAL);
-        twelveDigits = new RadioButton(this);
-        twelveDigits.setId(View.generateViewId());
-        twelveDigits.setText("12 digits");
-        twelveDigits.setTextColor(0xff182235);
-        twentyDigits = new RadioButton(this);
-        twentyDigits.setId(View.generateViewId());
-        twentyDigits.setText("20 digits · stronger");
-        twentyDigits.setTextColor(0xff182235);
-        modes.addView(twelveDigits);
-        modes.addView(twentyDigits);
-        modes.check(twelveDigits.getId());
-        root.addView(modes);
-
-        root.addView(label("Control code (generate or enter manually)"));
-        controlCode = field("Exactly 12 or 20 digits", InputType.TYPE_CLASS_NUMBER);
+        root.addView(label("12-digit control code"));
+        controlCode = field("Exactly 12 decimal digits", InputType.TYPE_CLASS_NUMBER);
+        controlCode.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12)});
         controlCode.setSingleLine(true);
         root.addView(controlCode);
-        Button generate = button("Generate secure control code");
+
+        Button generate = button("Generate new 12-digit URL code");
         root.addView(generate);
         generate.setOnClickListener(v -> generateControlCode());
 
-        root.addView(label("One-time server setup code"));
-        setupCode = field("The SETUP_CODE configured on your Worker", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        root.addView(label("One-time server setup secret"));
+        setupCode = field("Cloudflare Worker SETUP_CODE (24+ characters)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         root.addView(setupCode);
+        root.addView(text("The SETUP_CODE is separate from the URL code. Set it as a Cloudflare Worker secret. It is used only to pair or replace this Android device. Never share it with ChatGPT."));
 
-        TextView setupHelp = text("This setup code is separate from your 12/20-digit control code. Set it once as the Cloudflare Worker secret named SETUP_CODE. It is only used to pair or replace this phone.");
-        root.addView(setupHelp);
-
-        pairButton = button("Pair and activate HTTPS access");
+        pairButton = button("Pair and activate private URL");
         root.addView(pairButton);
         pairButton.setOnClickListener(v -> pair());
 
         status = text("Not paired.");
         root.addView(status);
 
-        root.addView(label("Private access URL to share with ChatGPT"));
-        accessUrl = text("Pair the app to create your access URL.");
+        root.addView(label("Private URL to share with ChatGPT"));
+        accessUrl = text("Pair this app to create your private URL.");
         accessUrl.setTextIsSelectable(true);
         root.addView(accessUrl);
-        Button copy = button("Copy private access URL");
+        Button copy = button("Copy private URL");
         root.addView(copy);
         copy.setOnClickListener(v -> copyAccessUrl());
 
-        TextView warning = text("Keep the access URL private. Anyone who obtains it can request the allowed read-only commands. The 20-digit mode is recommended. The phone receives commands while AgentDroid is open in the foreground.");
+        TextView warning = text("Security: the 12-digit code only opens a verification request. The 20-digit challenge must be confirmed in this app. Accept this AI grants one 12-hour session. Reject this AI permanently denies that request. This verifies the approved browser session, not the requester's real-world identity.");
         warning.setTextColor(0xff8a4b16);
         root.addView(warning);
         setContentView(scroll);
-
-        modes.setOnCheckedChangeListener((group, checkedId) -> {
-            if (controlCode == null) return;
-            int length = checkedId == twentyDigits.getId() ? 20 : 12;
-            String existing = controlCode.getText().toString().trim();
-            if (!existing.isEmpty() && existing.length() != length) controlCode.setText("");
-        });
     }
 
     private void loadSavedValues() {
@@ -134,12 +108,11 @@ public final class SignalSettingsActivity extends Activity {
         baseUrl.setText(prefs.getString("signal_bridge_url", ""));
         try {
             String saved = BridgeCredentialStore.readControlCode(this);
-            controlCode.setText(saved);
-            if (saved.length() == 20) twentyDigits.setChecked(true);
-            else twelveDigits.setChecked(true);
-            if (!saved.isEmpty()) {
+            if (saved.length() == 12) {
+                controlCode.setText(saved);
                 String base = SignalBridgeClient.normalizeBaseUrl(baseUrl.getText().toString());
                 if (base != null) accessUrl.setText(base + "/secret=" + saved + "/");
+                status.setText("A 12-digit control code is stored encrypted on this phone.");
             }
         } catch (Exception e) {
             status.setText("Could not read encrypted bridge credentials: " + e.getMessage());
@@ -147,55 +120,52 @@ public final class SignalSettingsActivity extends Activity {
     }
 
     private void generateControlCode() {
-        int length = twentyDigits.isChecked() ? 20 : 12;
         SecureRandom random = new SecureRandom();
-        StringBuilder code = new StringBuilder(length);
+        StringBuilder code = new StringBuilder(12);
         code.append((char) ('1' + random.nextInt(9)));
-        while (code.length() < length) code.append((char) ('0' + random.nextInt(10)));
+        while (code.length() < 12) code.append((char) ('0' + random.nextInt(10)));
         controlCode.setText(code.toString());
-        status.setText("New " + length + "-digit control code generated. Pairing will activate it on the server.");
+        status.setText("New 12-digit URL code generated. Pair to activate it.");
     }
 
     private void pair() {
         String base = SignalBridgeClient.normalizeBaseUrl(baseUrl.getText().toString());
         String code = controlCode.getText().toString().trim();
         String setup = setupCode.getText().toString().trim();
-        int expectedLength = twentyDigits.isChecked() ? 20 : 12;
         if (base == null) {
             baseUrl.setError("Enter a valid HTTPS Worker address.");
             return;
         }
-        if (code.length() != expectedLength || !code.matches("\\d{" + expectedLength + "}")) {
-            controlCode.setError("Enter exactly " + expectedLength + " numeric digits, or generate a code.");
+        if (!code.matches("\\d{12}")) {
+            controlCode.setError("Enter exactly 12 decimal digits, or generate a code.");
             return;
         }
-        if (setup.trim().length() < 12) {
-            setupCode.setError("Enter the one-time SETUP_CODE configured on your Worker.");
+        if (setup.length() < 24) {
+            setupCode.setError("Use the SETUP_CODE configured on the Worker (at least 24 characters).");
             return;
         }
 
         byte[] bytes = new byte[32];
         new SecureRandom().nextBytes(bytes);
-        StringBuilder deviceToken = new StringBuilder(64);
-        for (byte value : bytes) deviceToken.append(String.format(java.util.Locale.US, "%02x", value & 0xff));
-        java.util.Arrays.fill(bytes, (byte) 0);
+        StringBuilder token = new StringBuilder(64);
+        for (byte value : bytes) token.append(String.format(Locale.US, "%02x", value & 0xff));
+        Arrays.fill(bytes, (byte) 0);
 
         pairButton.setEnabled(false);
         status.setText("Pairing securely with the HTTPS Worker…");
-        final String token = deviceToken.toString();
+        final String deviceToken = token.toString();
         executor.execute(() -> {
             try {
-                JSONObject response = SignalBridgeClient.pair(base, setup, code, token);
+                JSONObject response = SignalBridgeClient.pair(base, setup, code, deviceToken);
                 if (!response.optBoolean("paired")) throw new IllegalStateException("The server did not confirm pairing.");
                 BridgeCredentialStore.saveControlCode(this, code);
-                BridgeCredentialStore.saveDeviceToken(this, token);
+                BridgeCredentialStore.saveDeviceToken(this, deviceToken);
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("signal_bridge_url", base).apply();
                 runOnUiThread(() -> {
                     pairButton.setEnabled(true);
-                    String url = base + "/secret=" + code + "/";
-                    accessUrl.setText(url);
-                    status.setText("PAIRED · " + code.length() + "-digit access code · device token encrypted on this phone.");
-                    Toast.makeText(this, "AgentDroid Signal Bridge paired.", Toast.LENGTH_LONG).show();
+                    accessUrl.setText(base + "/secret=" + code + "/");
+                    status.setText("PAIRED · 12-digit URL code · device token encrypted on this phone. All previous sessions have been invalidated.");
+                    Toast.makeText(this, "Signal Bridge paired. A 20-digit approval is required for each new AI session.", Toast.LENGTH_LONG).show();
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -208,14 +178,14 @@ public final class SignalSettingsActivity extends Activity {
 
     private void copyAccessUrl() {
         String value = accessUrl.getText().toString().trim();
-        if (!value.startsWith("https://") || value.contains("Pair the app")) {
-            Toast.makeText(this, "Pair AgentDroid before copying the access URL.", Toast.LENGTH_SHORT).show();
+        if (!value.startsWith("https://") || value.contains("Pair this app")) {
+            Toast.makeText(this, "Pair AgentDroid before copying the private URL.", Toast.LENGTH_SHORT).show();
             return;
         }
         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboard != null) {
-            clipboard.setPrimaryClip(ClipData.newPlainText("AgentDroid private access URL", value));
-            Toast.makeText(this, "Private access URL copied.", Toast.LENGTH_SHORT).show();
+            clipboard.setPrimaryClip(ClipData.newPlainText("AgentDroid private URL", value));
+            Toast.makeText(this, "Private URL copied.", Toast.LENGTH_SHORT).show();
         }
     }
 
