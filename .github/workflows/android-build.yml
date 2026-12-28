@@ -157,3 +157,22 @@ jobs:
             release/output/reports/removed-code.txt
           if-no-files-found: error
           retention-days: 14
+
+  signal-worker-check:
+    name: Type-check HTTPS Signal Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: bridge/cloudflare
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Worker tooling
+        run: npm install
+      - name: Type-check Worker
+        run: npm run typecheck
