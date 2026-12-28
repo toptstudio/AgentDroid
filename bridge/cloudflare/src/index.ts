@@ -20,6 +20,19 @@ const HEADLESS_COMMANDS: Record<string, string> = {
 };
 const MAX_RESULT_BYTES = 250_000;
 
+function clipUtf8(value: string, maxBytes: number): string {
+  const encoder = new TextEncoder();
+  let output = "";
+  let used = 0;
+  for (const character of value) {
+    const size = encoder.encode(character).length;
+    if (used + size > maxBytes) break;
+    output += character;
+    used += size;
+  }
+  return output;
+}
+
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
 }
@@ -59,6 +72,7 @@ function safePublicUrl(value: string): URL | null {
     if (url.username || url.password || !url.hostname) return null;
     if (url.port && url.port !== "80" && url.port !== "443") return null;
     const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (host.includes(":") || !host.includes(".") || /^[0-9.]+$/.test(host) || /^0x[0-9a-f]+$/i.test(host)) return null;
     if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")
       || host === "metadata.google.internal" || host === "169.254.169.254"
       || host === "127.0.0.1" || host === "::1" || host === "0.0.0.0"
@@ -136,14 +150,14 @@ async function runHeadless(env: Env, job: any, action: string, target: URL): Pro
       ]
     });
     const body = await response.text();
-    const limited = body.length > MAX_RESULT_BYTES ? body.slice(0, MAX_RESULT_BYTES) : body;
+    const limited = clipUtf8(body, 90000);
     const result = {
       mode: "cloud-headless-chrome",
       action,
       url: target.toString(),
       http_status: response.status,
       content_type: response.headers.get("content-type") || "",
-      truncated: body.length > MAX_RESULT_BYTES,
+      truncated: limited.length < body.length,
       content: limited
     };
     await env.DB.prepare(
