@@ -2,8 +2,8 @@
 
 **Android application:** AgentDroid  
 **Application ID:** `studio.topt.agentdroid`  
-**APK filename:** `AgentDroid-0.3.1.apk`  
-**Version:** `0.3.1` (version code `4`)  
+**APK filename:** `AgentDroid-0.3.2.apk`  
+**Version:** `0.3.2` (version code `5`)  
 **Language:** Java
 
 AgentDroid is an Android browser with a separate AI-agent workspace. It combines local page inspection, browser diagnostics and guarded browser actions with an optional OpenAI-compatible model endpoint. The Android app validates each supported action before executing it; a model response is a proposal, not privileged code.
