@@ -106,7 +106,7 @@ Keep the returned session_url private. Do not put it in source files, issue comm
 - Re-pairing the Android app with SETUP_CODE invalidates all old pending/approved sessions and queued/running jobs.
 - There is no bypass or fallback from a failed approval.
 
-The app's dialog describes the requester as a remote browser requester, not a verified ChatGPT identity. An HTTP User-Agent is not identity proof. The owner must only accept when they intentionally initiated the matching connection.
+The app's dialog describes the requester as a remote browser requester, not a verified ChatGPT identity. The Signal settings screen links to **Connection history & blocked IPs**. It shows up to 100 recent requests with source IP, browser User-Agent, time and decision status. The Blocked IPs tab lists owner-blocked addresses; each entry can be unblocked. Blocking an IP rejects its pending/approved sessions and prevents new requests from that IP. This is network-level filtering, not a person identity system; shared IPs, VPNs and carrier NAT can affect multiple users. An HTTP User-Agent is not identity proof. The owner must only accept when they intentionally initiated the matching connection.
 
 ## 6. Commands and safety boundaries
 
@@ -190,4 +190,4 @@ Cloudflare Browser Run runs in Cloudflare's hosted Chrome, independently from th
 | Headless job fails | Check Cloudflare Browser Run availability, public URL and usage limits. |
 | Result is truncated | Request a narrower extraction. Never present it as complete. |
 
-**Protocol identity:** AgentDroid Secret URL Protocol (ASUP), version 2 — mandatory per-session owner approval.
+**Protocol identity:** AgentDroid Secret URL Protocol (ASUP), version 2 — mandatory per-session owner approval, connection history and IP blocklist.
