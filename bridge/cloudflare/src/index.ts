@@ -181,11 +181,13 @@ async function createApproval(request: Request, env: Env): Promise<Response> {
   const challengeHash = await hmac(env, "challenge:" + approvalId + ":" + challenge);
   const sessionHash = await sha256(sessionToken);
   const userAgent = (request.headers.get("User-Agent") || "Unknown browser").slice(0, 140);
+  const blocked = await env.DB.prepare("SELECT ip_hash FROM blocked_requesters WHERE ip_hash = ?").bind(ipHash).first();
+  if (blocked) return json({ error: "This requester network is blocked by the device owner." }, 403);
   await env.DB.prepare(
     "INSERT INTO approval_requests " +
-    "(approval_id, challenge_hash, session_hash, status, created_at, expires_at, session_expires_at, decision_at, attempts, requester_ip_hash, requester_agent) " +
-    "VALUES (?, ?, ?, 'pending', ?, ?, NULL, NULL, 0, ?, ?)"
-  ).bind(approvalId, challengeHash, sessionHash, now, now + APPROVAL_TTL_MS, ipHash, userAgent).run();
+    "(approval_id, challenge_hash, session_hash, status, created_at, expires_at, session_expires_at, decision_at, attempts, requester_ip_hash, requester_agent, requester_ip) " +
+    "VALUES (?, ?, ?, 'pending', ?, ?, NULL, NULL, 0, ?, ?, ?)"
+  ).bind(approvalId, challengeHash, sessionHash, now, now + APPROVAL_TTL_MS, ipHash, userAgent, ip).run();
 
   return json({
     status: "awaiting_owner_approval",
@@ -323,6 +325,47 @@ export default {
       return json({ paired: true, control_digits: 12, device_token_saved: true, previous_sessions_revoked: true });
     }
 
+
+    if (path === "/api/device/history" && request.method === "GET") {
+      if (!await authorizeDevice(request, env)) return json({ error: "Device authentication failed." }, 401);
+      const rows = await env.DB.prepare(
+        "SELECT approval_id, status, created_at, expires_at, decision_at, session_expires_at, requester_ip, requester_agent FROM approval_requests ORDER BY created_at DESC LIMIT 100"
+      ).all();
+      return json({ requests: rows.results || [] });
+    }
+
+    if (path === "/api/device/blocklist" && request.method === "GET") {
+      if (!await authorizeDevice(request, env)) return json({ error: "Device authentication failed." }, 401);
+      const rows = await env.DB.prepare(
+        "SELECT display_ip, blocked_at, note FROM blocked_requesters ORDER BY blocked_at DESC LIMIT 100"
+      ).all();
+      return json({ blocked: rows.results || [] });
+    }
+
+    if (path === "/api/device/block" && request.method === "POST") {
+      if (!await authorizeDevice(request, env)) return json({ error: "Device authentication failed." }, 401);
+      let body: any;
+      try { body = await request.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
+      const ip = String(body?.ip || "").trim();
+      const action = String(body?.action || "");
+      if (!ip || ip.length > 64 || !/^[0-9a-fA-F:.]+$/.test(ip)) return json({ error: "Invalid IP address." }, 400);
+      const ipHash = await hmac(env, "ip:" + ip);
+      if (action === "block") {
+        await env.DB.prepare(
+          "INSERT INTO blocked_requesters (ip_hash, display_ip, blocked_at, note) VALUES (?, ?, ?, ?) ON CONFLICT(ip_hash) DO UPDATE SET display_ip = excluded.display_ip, blocked_at = excluded.blocked_at, note = excluded.note"
+        ).bind(ipHash, ip, Date.now(), String(body?.note || "Blocked by device owner").slice(0, 160)).run();
+        await env.DB.prepare(
+          "UPDATE approval_requests SET status = 'rejected', decision_at = ? WHERE requester_ip_hash = ? AND status IN ('pending', 'approved')"
+        ).bind(Date.now(), ipHash).run();
+        return json({ blocked: true, ip });
+      }
+      if (action === "unblock") {
+        await env.DB.prepare("DELETE FROM blocked_requesters WHERE ip_hash = ?").bind(ipHash).run();
+        return json({ blocked: false, ip });
+      }
+      return json({ error: "Action must be block or unblock." }, 400);
+    }
+
     if (path === "/api/device/approvals" && request.method === "GET") {
       if (!await authorizeDevice(request, env)) return json({ error: "Device authentication failed." }, 401);
       const now = Date.now();
@@ -330,7 +373,7 @@ export default {
         "UPDATE approval_requests SET status = 'expired' WHERE status = 'pending' AND expires_at <= ?"
       ).bind(now).run();
       const rows = await env.DB.prepare(
-        "SELECT approval_id, created_at, expires_at, requester_agent " +
+        "SELECT approval_id, created_at, expires_at, requester_agent, requester_ip " +
         "FROM approval_requests WHERE status = 'pending' AND expires_at > ? ORDER BY created_at DESC LIMIT 5"
       ).bind(now).all();
       return json({ requests: rows.results || [] });
