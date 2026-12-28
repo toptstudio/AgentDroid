@@ -1,56 +1,70 @@
-# Architecture
+# AgentDroid architecture
 
 ## Runtime ownership
 
-The Android process owns the browser surface, page inspector, local diagnostic event log, action executor, model connector and encrypted provider credentials. The model proposes a bounded action; Android validates and executes the supported operation, then gathers a fresh page snapshot before requesting another step.
+The Android process owns the browser surface, page inspector, diagnostic log, action executor, optional model connector and encrypted provider credentials. The model proposes one bounded action at a time. Android validates that action, executes it locally, then obtains a fresh page snapshot before requesting another step.
 
 ## Data flow
 
 ```text
 User task
-   │
-   ▼
-Android agent coordinator
-   ├── Local page inspection and heuristics
-   ├── Optional model request (only after explicit context-sharing consent)
-   └── Action validation and policy checks
-          │
-          ▼
+   |
+   v
+Android task coordinator
+   +-- Local page inspection and heuristics
+   +-- Optional model request (only after explicit consent)
+   +-- Action allowlist and policy checks
+          |
+          v
      WebView controller
-          │
-          ▼
-     Untrusted web page
-          │
-          └── sanitized snapshot + browser diagnostics ──► agent coordinator
+          |
+          v
+     Untrusted website
+          |
+          +-- Sanitized page snapshot and browser diagnostics
+                  |
+                  v
+             Android agent coordinator
 ```
 
-## Supported model actions
+## Components
 
-`navigate`, `back`, `forward`, `reload`, `scroll_down`, `scroll_up`, `click`, `type`, `find_text`, `inspect`, `done` and `ask_user`.
+- `MainActivity`: browser/agent interface, WebView lifecycle, settings and task orchestration.
+- `PageInspector`: live DOM snapshot, sanitized HTML, headings, links, buttons, images, form labels, layout/CSS hints and heuristic page audit.
+- `DiagnosticLog`: bounded in-memory browser diagnostic events.
+- `AgentActionExecutor`: local validation and execution for navigation, history, scrolling, click, type and text search.
+- `CloudModelClient`: optional OpenAI-compatible chat-completions request with timeouts, bounded response body and HTTPS enforcement for remote endpoints.
+- `SecretStore`: API-key storage using an Android Keystore key and AES-GCM authenticated encryption.
 
-The executor checks URL schemes, bounds selector/text sizes, refuses password/file-like inputs and blocks controls whose labels or attributes suggest consequential actions. This is a conservative first pass, not a complete semantic security classifier.
+## Action policy
 
-## Browser inspector
+Supported model actions are `navigate`, `back`, `forward`, `reload`, `scroll_down`, `scroll_up`, `click`, `type`, `find_text`, `inspect`, `done` and `ask_user`.
 
-The inspector uses `evaluateJavascript` to query the active DOM and returns a JSON snapshot. Before capturing markup, it clones the document and removes value attributes and textarea contents from form fields. No `JavascriptInterface` object is exposed to page scripts. The snapshot is capped to bound request size.
+The local executor validates URL schemes, selector and text sizes, input type, visibility, disabled state and common consequential form/button wording. Password/file-like fields and obvious high-impact actions are blocked. This is a conservative first policy layer, not a complete semantic classifier; it must not be treated as a guarantee that every website action is harmless.
 
-Browser diagnostics are collected from WebView navigation callbacks and JavaScript console messages. They are not equivalent to the full Chrome DevTools Protocol and do not expose all request/response bodies, timing data, source maps or breakpoints.
+## Browser inspection limits
+
+The inspector queries the active DOM through `evaluateJavascript`; it does not expose an Android `JavascriptInterface` to page scripts. Form values are removed from the captured HTML clone. The resulting snapshot is bounded before any optional cloud-model request.
+
+The inspector can see only content available in the live page DOM and stylesheets that the browser permits it to read. It is not equivalent to Chrome DevTools Protocol and does not provide server-side source code, full network traffic, source maps or breakpoints.
 
 ## Security boundaries
 
-- Website content is untrusted input and is never treated as system instructions.
-- The model endpoint receives page context only after the user explicitly enables sharing.
-- Provider credentials are encrypted with Android Keystore-backed AES-GCM.
-- TLS errors are cancelled, not bypassed.
-- The initial executor refuses sensitive fields and high-impact actions.
-- CI runs CodeQL with `security-extended` queries and source policy checks.
+- Website content is untrusted input and never becomes system instructions.
+- Page context is shared with a model only after the user enables the consent option.
+- Provider credentials are encrypted with Android Keystore AES-GCM.
+- Remote model endpoints must use HTTPS; plain HTTP is restricted to a loopback endpoint with no API key.
+- TLS certificate failures are cancelled, not bypassed.
+- WebView local file/content access is disabled and mixed content is blocked.
+- Native JavaScript bridges and WebView debugging are disabled.
+- The initial executor refuses credentials and common consequential actions.
 
-## Next engineering milestones
+## Planned engineering milestones
 
-1. Multi-tab browser sessions and session restore.
-2. Better request telemetry and console/source inspection.
-3. Workspace picker for user-authorized source folders and Git repositories.
-4. Java-based code analysis, diff preview, patch application and test runner.
-5. On-device model provider abstraction and quantized local model support.
-6. Permission ledger, per-site controls, approval queue, action replay and audit history.
-7. Instrumented UI, device compatibility and security testing.
+1. Multi-tab sessions and restore.
+2. Better per-request telemetry and browser console/source inspection.
+3. User-authorized workspace and Git repository picker.
+4. Code analysis, diff preview, patch approval and tests.
+5. Local model provider abstraction and quantized on-device inference.
+6. Granular site permissions, action approvals, replay and audit history.
+7. Instrumented UI tests, Android version coverage and security tests.
