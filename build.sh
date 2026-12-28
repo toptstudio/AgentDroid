@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-PROJECT_DIR="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 TOOLCHAIN_DIR="$PROJECT_DIR/toolchain"
 BUILD_DIR="$PROJECT_DIR/.build"
 GEN_DIR="$BUILD_DIR/gen"
@@ -12,17 +12,17 @@ OUTPUT_DIR="$PROJECT_DIR/release/output"
 REPORT_DIR="$OUTPUT_DIR/reports"
 R8_REPORT_DIR="$BUILD_DIR/reports"
 APP_ID="studio.topt.agentdroid"
-APP_VERSION_NAME="\${APP_VERSION_NAME:-0.1.0}"
-APP_VERSION_CODE="\${APP_VERSION_CODE:-1}"
-APK_NAME="AgentDroid-\${APP_VERSION_NAME}.apk"
+APP_VERSION_NAME="${APP_VERSION_NAME:-0.1.0}"
+APP_VERSION_CODE="${APP_VERSION_CODE:-1}"
+APK_NAME="AgentDroid-${APP_VERSION_NAME}.apk"
 TARGET_APK="$OUTPUT_DIR/$APK_NAME"
-ANDROID_API_LEVEL="\${ANDROID_API_LEVEL:-37}"
-ANDROID_BUILD_TOOLS_VERSION="\${ANDROID_BUILD_TOOLS_VERSION:-37.0.0}"
-SDK_ROOT="\${ANDROID_SDK_ROOT:-\${ANDROID_HOME:-}}"
-KEYSTORE="\${SIGNING_KEYSTORE:-$PROJECT_DIR/signing/agentdroid-release.keystore}"
-KEY_ALIAS="\${KEYSTORE_ALIAS:-agentdroid}"
-R8_VERSION="\${R8_VERSION:-8.1.56}"
-R8_JAR="\${R8_JAR:-$TOOLCHAIN_DIR/r8.jar}"
+ANDROID_API_LEVEL="${ANDROID_API_LEVEL:-36}"
+ANDROID_BUILD_TOOLS_VERSION="${ANDROID_BUILD_TOOLS_VERSION:-36.0.0}"
+SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+KEYSTORE="${SIGNING_KEYSTORE:-$PROJECT_DIR/signing/agentdroid-release.keystore}"
+KEY_ALIAS="${KEYSTORE_ALIAS:-agentdroid}"
+R8_VERSION="${R8_VERSION:-8.1.56}"
+R8_JAR="${R8_JAR:-$TOOLCHAIN_DIR/r8.jar}"
 
 cd "$PROJECT_DIR"
 
@@ -31,10 +31,10 @@ need() { command -v "$1" >/dev/null 2>&1 || fail "Required command '$1' is missi
 
 for tool in java javac keytool zip unzip curl sha256sum; do need "$tool"; done
 [[ -n "$SDK_ROOT" ]] || fail 'Set ANDROID_SDK_ROOT or ANDROID_HOME to an installed Android SDK.'
-ANDROID_JAR="\${ANDROID_JAR:-$SDK_ROOT/platforms/android-\${ANDROID_API_LEVEL}/android.jar}"
+ANDROID_JAR="${ANDROID_JAR:-$SDK_ROOT/platforms/android-${ANDROID_API_LEVEL}/android.jar}"
 BUILD_TOOLS_DIR="$SDK_ROOT/build-tools/$ANDROID_BUILD_TOOLS_VERSION"
-AAPT2="\${AAPT2:-$BUILD_TOOLS_DIR/aapt2}"
-APKSIGNER="\${APKSIGNER:-$BUILD_TOOLS_DIR/apksigner}"
+AAPT2="${AAPT2:-$BUILD_TOOLS_DIR/aapt2}"
+APKSIGNER="${APKSIGNER:-$BUILD_TOOLS_DIR/apksigner}"
 
 for file in "$ANDROID_JAR" "$AAPT2" "$APKSIGNER" "$PROJECT_DIR/AndroidManifest.xml" "$PROJECT_DIR/proguard-rules.pro"; do
     [[ -s "$file" ]] || fail "Required Android build input is missing: $file"
@@ -44,7 +44,7 @@ done
 # Use a locally supplied R8 JAR when present; otherwise download the pinned Google Maven artifact.
 if [[ ! -s "$R8_JAR" ]]; then
     mkdir -p "$(dirname -- "$R8_JAR")"
-    R8_URL="https://dl.google.com/dl/android/maven2/com/android/tools/r8/\${R8_VERSION}/r8-\${R8_VERSION}.jar"
+    R8_URL="https://dl.google.com/dl/android/maven2/com/android/tools/r8/${R8_VERSION}/r8-${R8_VERSION}.jar"
     printf 'Downloading R8 %s from Google Maven...\n' "$R8_VERSION"
     curl --fail --location --silent --show-error --retry 3 --retry-delay 2 "$R8_URL" -o "$R8_JAR.tmp"
     [[ -s "$R8_JAR.tmp" ]] || fail 'The R8 download was empty.'
@@ -52,7 +52,7 @@ if [[ ! -s "$R8_JAR" ]]; then
 fi
 java -cp "$R8_JAR" com.android.tools.r8.R8 --version
 
-if [[ -z "\${AIBROWSER_KEYSTORE_PASS:-}" ]]; then
+if [[ -z "${AIBROWSER_KEYSTORE_PASS:-}" ]]; then
     if [[ ! -t 0 ]]; then fail 'Set AIBROWSER_KEYSTORE_PASS for a non-interactive build.'; fi
     read -r -s -p 'Create or unlock the AgentDroid signing keystore password: ' AIBROWSER_KEYSTORE_PASS
     printf '\n'
@@ -82,26 +82,26 @@ printf '\n[1/5] Compile and link Android resources\n'
 
 printf '\n[2/5] Compile Java sources\n'
 mapfile -d '' JAVA_SOURCES < <(find "$PROJECT_DIR/src" "$GEN_DIR" -type f -name '*.java' -print0)
-[[ \${#JAVA_SOURCES[@]} -gt 0 ]] || fail 'No Java source files found.'
+[[ ${#JAVA_SOURCES[@]} -gt 0 ]] || fail 'No Java source files found.'
 javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options \
-    -classpath "$ANDROID_JAR" -d "$OBJ_DIR" "\${JAVA_SOURCES[@]}"
+    -classpath "$ANDROID_JAR" -d "$OBJ_DIR" "${JAVA_SOURCES[@]}"
 
 printf '\n[3/5] Shrink, optimize, obfuscate and convert classes with R8\n'
 mapfile -d '' CLASS_FILES < <(find "$OBJ_DIR" -type f -name '*.class' -print0)
-[[ \${#CLASS_FILES[@]} -gt 0 ]] || fail 'Java compilation produced no class files.'
+[[ ${#CLASS_FILES[@]} -gt 0 ]] || fail 'Java compilation produced no class files.'
 java -Xmx1536m -cp "$R8_JAR" com.android.tools.r8.R8 \
     --release --lib "$ANDROID_JAR" --min-api 23 \
     --pg-conf "$PROJECT_DIR/proguard-rules.pro" \
-    --output "$DEX_DIR" "\${CLASS_FILES[@]}"
+    --output "$DEX_DIR" "${CLASS_FILES[@]}"
 mapfile -t DEX_FILES < <(find "$DEX_DIR" -maxdepth 1 -type f -name 'classes*.dex' -print | sort)
-[[ \${#DEX_FILES[@]} -gt 0 ]] || fail 'R8 did not produce classes.dex.'
+[[ ${#DEX_FILES[@]} -gt 0 ]] || fail 'R8 did not produce classes.dex.'
 cp -f "$R8_REPORT_DIR/mapping.txt" "$REPORT_DIR/mapping.txt" 2>/dev/null || true
 cp -f "$R8_REPORT_DIR/removed-code.txt" "$REPORT_DIR/removed-code.txt" 2>/dev/null || true
 
 printf '\n[4/5] Package and sign AgentDroid APK\n'
 UNSIGNED_APK="$BIN_DIR/app-unsigned.apk"
 cp "$BIN_DIR/resources.apk" "$UNSIGNED_APK"
-for dex_file in "\${DEX_FILES[@]}"; do
+for dex_file in "${DEX_FILES[@]}"; do
     (cd "$DEX_DIR" && zip -q "$UNSIGNED_APK" "$(basename -- "$dex_file")")
 done
 "$APKSIGNER" sign --ks "$KEYSTORE" --ks-type PKCS12 \
