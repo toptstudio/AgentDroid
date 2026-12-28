@@ -901,6 +901,10 @@ public final class MainActivity extends Activity {
                             " · " + ("accept".equals(decision) ? "APPROVED for 12 hours" : "REJECTED"));
                     setStatus("SIGNAL BRIDGE · " + ("accept".equals(decision) ? "SESSION APPROVED" : "REQUEST REJECTED"));
                     Toast.makeText(this, "Connection " + ("accept".equals(decision) ? "approved." : "rejected."), Toast.LENGTH_LONG).show();
+                } else if (error.contains("HTTP 410") || error.contains("no longer pending")) {
+                    dialog.dismiss();
+                    appendOutput("CONNECTION APPROVAL · Request expired. Ask the requester to reopen the private URL for a new challenge.");
+                    Toast.makeText(this, "This approval request expired. A new connection request is required.", Toast.LENGTH_LONG).show();
                 } else {
                     accept.setEnabled(true);
                     reject.setEnabled(true);
