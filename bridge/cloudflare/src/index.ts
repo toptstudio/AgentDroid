@@ -99,7 +99,7 @@ function safePublicUrl(value: string): URL | null {
 
 async function failedAttempt(request: Request, env: Env): Promise<boolean> {
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-  const ipHash = await sha256(env.SETUP_CODE + ":" + ip);
+  const ipHash = await controlDigest(env, "ip:" + ip);
   const now = Date.now();
   const row = await env.DB.prepare(
     "INSERT INTO auth_limits (ip_hash, window_started, attempts) VALUES (?, ?, 1) " +
