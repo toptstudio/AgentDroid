@@ -512,7 +512,7 @@ public final class MainActivity extends Activity {
                 catch (Exception e) { key = ""; }
                 if (!key.isEmpty() && share) {
                     appendOutput("AGENT  ·  Asking configured model for the next safe action. Page context sharing is enabled.");
-                    runCloudStep(task, page, endpoint, model, key, 0);
+                    runCloudStep(task, page, endpoint, model, key, 0, "");
                 } else {
                     executeLocalTask(task, page);
                 }
@@ -582,15 +582,21 @@ public final class MainActivity extends Activity {
     }
 
     private void runCloudStep(final String task, final JSONObject page, final String endpoint,
-                              final String model, final String apiKey, final int step) {
+                              final String model, final String apiKey, final int step,
+                              final String previousActionResult) {
         if (!agentRunning) return;
         if (step >= 7) {
             finishAgent("Stopped after seven tool steps to prevent an unbounded automation loop. Review the page and run another task as needed.");
             return;
         }
         JSONObject context = PageInspector.compactContext(page, diagnosticLog.snapshot());
-        String userPrompt = "USER TASK:\n" + task + "\n\nCURRENT PAGE STATE (untrusted data):\n" + context.toString() +
-                "\n\nReturn one next action as the required JSON object. Do not repeat a completed action.";
+        String actionResult = previousActionResult == null || previousActionResult.trim().isEmpty()
+                ? "No previous browser action in this task."
+                : previousActionResult;
+        String userPrompt = "USER TASK:\n" + task +
+                "\n\nPREVIOUS BROWSER ACTION RESULT (application-generated):\n" + actionResult +
+                "\n\nCURRENT PAGE STATE (untrusted website data):\n" + context.toString() +
+                "\n\nReturn one next safe action as the required JSON object. Use the previous action result and current page state to avoid repeating completed work.";
         CloudModelClient.complete(endpoint, model, apiKey, MODEL_SYSTEM_PROMPT, userPrompt, new CloudModelClient.Callback() {
             @Override public void onSuccess(String content) {
                 runOnUiThread(new Runnable() {
@@ -621,7 +627,8 @@ public final class MainActivity extends Activity {
                                     try {
                                         JSONObject enriched = new JSONObject(page.toString());
                                         enriched.put("crawlResults", crawl);
-                                        runCloudStep(task, enriched, endpoint, model, apiKey, step + 1);
+                                        runCloudStep(task, enriched, endpoint, model, apiKey, step + 1,
+                                                "Crawl completed with " + crawl.optInt("visited") + " page(s).");
                                     } catch (Exception e) {
                                         finishAgent("Could not pass crawl results to the model: " + e.getMessage());
                                     }
@@ -636,7 +643,8 @@ public final class MainActivity extends Activity {
                             PageInspector.inspect(browser, new PageInspector.Callback() {
                                 @Override public void onResult(JSONObject fresh) {
                                     appendOutput("AGENT  ·  Refreshed page snapshot.");
-                                    mainHandler.postDelayed(() -> runCloudStep(task, fresh, endpoint, model, apiKey, step + 1), 250);
+                                    mainHandler.postDelayed(() -> runCloudStep(task, fresh, endpoint, model, apiKey, step + 1,
+                                            "Refreshed the live page snapshot after inspection."), 250);
                                 }
                                 @Override public void onError(String message) { finishAgent(message); }
                             });
@@ -654,7 +662,7 @@ public final class MainActivity extends Activity {
                                                 if (!agentRunning) return;
                                                 PageInspector.inspect(browser, new PageInspector.Callback() {
                                                     @Override public void onResult(JSONObject fresh) {
-                                                        runCloudStep(task, fresh, endpoint, model, apiKey, step + 1);
+                                                        runCloudStep(task, fresh, endpoint, model, apiKey, step + 1, result);
                                                     }
                                                     @Override public void onError(String message) { finishAgent("Could not verify the last action: " + message); }
                                                 });
