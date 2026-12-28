@@ -685,6 +685,7 @@ public final class MainActivity extends Activity {
 
     private void stopAgent() {
         agentRunning = false;
+        PageInspector.cancelCrawl(browser);
         runButton.setText("Run task");
         setStatus("AGENT STOPPED BY USER");
         appendOutput("Agent stopped. No additional browser actions will be executed.");
@@ -946,6 +947,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         agentRunning = false;
+        PageInspector.cancelCrawl(browser);
         if (browser != null) {
             browser.stopLoading();
             browser.loadUrl("about:blank");
