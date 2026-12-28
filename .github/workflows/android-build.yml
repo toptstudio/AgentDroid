@@ -162,9 +162,6 @@ jobs:
     name: Type-check HTTPS Signal Worker
     runs-on: ubuntu-latest
     timeout-minutes: 12
-    defaults:
-      run:
-        working-directory: bridge/cloudflare
     steps:
       - name: Download source snapshot
         shell: bash
@@ -188,6 +185,8 @@ jobs:
         with:
           node-version: '22'
       - name: Install Worker tooling
+        working-directory: bridge/cloudflare
         run: npm install
       - name: Type-check Worker
+        working-directory: bridge/cloudflare
         run: npm run typecheck
