@@ -602,6 +602,30 @@ public final class MainActivity extends Activity {
                             finishAgent("USER INPUT REQUIRED  ·  " + action.optString("message", "Please review the browser page."));
                             return;
                         }
+                        if ("crawl_site".equals(type)) {
+                            if (page.has("crawlResults")) {
+                                finishAgent("A same-site crawl has already been completed for this task. Use the collected results.");
+                                return;
+                            }
+                            setStatus("CRAWLING SAME-SITE PAGES…");
+                            PageInspector.crawlSameOrigin(browser, new PageInspector.CrawlCallback() {
+                                @Override public void onResult(JSONObject crawl) {
+                                    if (!agentRunning) return;
+                                    appendOutput("SAME-SITE CRAWL RESULTS\n" + crawl.toString());
+                                    try {
+                                        JSONObject enriched = new JSONObject(page.toString());
+                                        enriched.put("crawlResults", crawl);
+                                        runCloudStep(task, enriched, endpoint, model, apiKey, step + 1);
+                                    } catch (Exception e) {
+                                        finishAgent("Could not pass crawl results to the model: " + e.getMessage());
+                                    }
+                                }
+                                @Override public void onError(String message) {
+                                    if (agentRunning) finishAgent("Crawl failed: " + message);
+                                }
+                            });
+                            return;
+                        }
                         if ("inspect".equals(type)) {
                             PageInspector.inspect(browser, new PageInspector.Callback() {
                                 @Override public void onResult(JSONObject fresh) {
@@ -654,7 +678,7 @@ public final class MainActivity extends Activity {
         if (start >= 0 && end > start) text = text.substring(start, end + 1);
         JSONObject action = new JSONObject(text);
         String type = action.optString("action", "").toLowerCase(Locale.ROOT);
-        String[] allowed = {"navigate", "back", "forward", "reload", "scroll_down", "scroll_up", "click", "type", "find_text", "inspect", "done", "ask_user"};
+        String[] allowed = {"navigate", "back", "forward", "reload", "scroll_down", "scroll_up", "click", "type", "find_text", "inspect", "crawl_site", "done", "ask_user"};
         for (String candidate : allowed) if (candidate.equals(type)) return action;
         throw new IllegalArgumentException("Unsupported action '" + type + "'.");
     }
@@ -680,7 +704,7 @@ public final class MainActivity extends Activity {
         form.setPadding(dp(18), dp(10), dp(18), dp(4));
 
         TextView description = new TextView(this);
-        description.setText("Connect an OpenAI-compatible model. Local inspection and browser actions stay on this Android device. Page data is private unless you enable sharing below.");
+        description.setText("Connect an OpenAI-compatible model. The agent uses structured page inspection and guarded browser actions on this device. Page text, sanitized HTML and requested same-site crawl results are sent only when sharing is enabled.");
         description.setTextColor(colorTextSecondary());
         description.setTextSize(12);
         form.addView(description, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -695,14 +719,14 @@ public final class MainActivity extends Activity {
         form.addView(apiKey);
 
         CheckBox share = new CheckBox(this);
-        share.setText("Allow sending current page text, inspected HTML and browser errors to this model");
+        share.setText("Allow sending sanitized page text, page structure and requested same-site crawl results to this model");
         share.setTextSize(12);
         share.setTextColor(colorTextPrimary());
         share.setChecked(prefs.getBoolean(PREF_SHARE, false));
         form.addView(share, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView warning = new TextView(this);
-        warning.setText("Use HTTPS for remote model services. Plain HTTP is allowed only for a loopback model with no API key. The browser never exposes a native Java bridge to websites. Never share credentials or sensitive pages with an untrusted model.");
+        warning.setText("Remote model endpoints must use HTTPS. The crawler performs GET-only requests on the current origin, skips external sites and excludes forms, scripts, hidden content and common secret-bearing URL parameters. Never enable sharing for sensitive or untrusted pages.");
         warning.setTextColor(colorTextSecondary());
         warning.setTextSize(11);
         warning.setPadding(0, dp(8), 0, 0);
