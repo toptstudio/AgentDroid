@@ -300,9 +300,16 @@ public final class MainActivity extends Activity {
         actions.addView(run, new LinearLayout.LayoutParams(0, dp(40), 1f));
         Button audit = smallButton("Audit", false);
         audit.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { runLocalAudit(); } });
-        LinearLayout.LayoutParams auditParams = new LinearLayout.LayoutParams(0, dp(40), 0.7f);
+        LinearLayout.LayoutParams auditParams = new LinearLayout.LayoutParams(0, dp(40), 0.62f);
         auditParams.leftMargin = dp(6);
         actions.addView(audit, auditParams);
+        Button crawl = smallButton("Crawl", false);
+        crawl.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { runLocalCrawl(); }
+        });
+        LinearLayout.LayoutParams crawlParams = new LinearLayout.LayoutParams(0, dp(40), 0.62f);
+        crawlParams.leftMargin = dp(6);
+        actions.addView(crawl, crawlParams);
         pane.addView(actions, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
         return pane;
     }
@@ -322,6 +329,7 @@ public final class MainActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setDefaultTextEncodingName("UTF-8");
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) settings.setSafeBrowsingEnabled(true);
+        if (Build.VERSION.SDK_INT >= 33) settings.setAlgorithmicDarkeningAllowed(darkTheme);
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(browser, false);
         WebView.setWebContentsDebuggingEnabled(false);
@@ -368,7 +376,9 @@ public final class MainActivity extends Activity {
 
             @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse response) {
                 if (response != null && request != null && response.getStatusCode() >= 400) {
-                    diagnosticLog.add("http", response.getStatusCode() + " " + request.getUrl());
+                    Uri failedUri = request.getUrl();
+                    diagnosticLog.add("http", response.getStatusCode() + " " +
+                            (failedUri == null ? "resource request" : failedUri.getHost() + failedUri.getPath()));
                 }
             }
 
@@ -455,6 +465,24 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void runLocalCrawl() {
+        if (agentRunning) return;
+        agentRunning = true;
+        runButton.setText("Stop");
+        setStatus("CRAWLING SAME-SITE PAGES…");
+        appendOutput("SITE CRAWL · GET-only, current site only, maximum five HTML pages and one link depth.");
+        PageInspector.crawlSameOrigin(browser, new PageInspector.CrawlCallback() {
+            @Override public void onResult(JSONObject result) {
+                if (!agentRunning) return;
+                appendOutput("SAME-SITE CRAWL RESULTS\n" + result.toString());
+                finishAgent("Crawl complete. Visited " + result.optInt("visited") + " page(s). External links were not fetched.");
+            }
+            @Override public void onError(String message) {
+                if (agentRunning) finishAgent("Crawl could not complete: " + message);
+            }
+        });
+    }
+
     private void runTask() {
         String task = taskInput.getText().toString().trim();
         if (task.isEmpty()) {
@@ -515,6 +543,10 @@ public final class MainActivity extends Activity {
         if (lower.contains("scroll up") || lower.contains("scroll to top")) {
             browser.evaluateJavascript("window.scrollTo(0,0); 'ok';", null);
             finishAgent("Scrolled to the top of the page.");
+            return;
+        }
+        if (lower.contains("crawl") || lower.contains("site map") || lower.contains("sitemap") || lower.contains("map this site")) {
+            runLocalCrawl();
             return;
         }
         if (lower.contains("audit") || lower.contains("inspect") || lower.contains("debug") || lower.contains("check this page") || lower.contains("check website")) {
