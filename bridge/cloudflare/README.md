@@ -1,58 +1,97 @@
 # AgentDroid Signal Worker
 
-This folder contains the HTTPS signal server used by AgentDroid's Android app. It is hosted on Cloudflare Workers, not inside Android. The phone only makes outbound HTTPS calls, which works better across carrier NAT and mobile networks.
+The HTTPS signal server for AgentDroid. It runs on Cloudflare Workers + D1; the Android phone makes outbound HTTPS requests and exposes no inbound port.
 
 ## Deploy
 
 Prerequisites: Cloudflare account, Node.js/npm and Wrangler.
 
-1. In this directory, run `npm install`.
-2. Authenticate: `npx wrangler login`.
-3. Create D1: `npx wrangler d1 create agentdroid-signal`.
-4. Copy the database ID printed by Wrangler into `wrangler.jsonc`, replacing `REPLACE_WITH_D1_DATABASE_ID`.
-5. Apply the D1 migration: `npx wrangler d1 migrations apply agentdroid-signal --remote`.
-6. Set the pairing secret: `npx wrangler secret put SETUP_CODE`. Use a long random phrase, at least 12 characters. This is not the 12/20-digit URL control code.
-7. Deploy: `npx wrangler deploy`.
-8. Copy the HTTPS Worker URL printed by Wrangler.
-9. In AgentDroid, open **Signal**, enter the Worker URL and SETUP_CODE, choose a 12- or 20-digit code (or enter one manually), and pair.
+1. Run npm install in this directory.
+2. Authenticate with npx wrangler login.
+3. Create D1: npx wrangler d1 create agentdroid-signal.
+4. Copy the returned database ID into wrangler.jsonc, replacing REPLACE_WITH_D1_DATABASE_ID.
+5. Apply both D1 migrations: npx wrangler d1 migrations apply agentdroid-signal --remote.
+6. Create a long random pairing secret of at least 24 characters and set it with npx wrangler secret put SETUP_CODE.
+7. Deploy with npx wrangler deploy.
+8. Copy the deployed HTTPS Worker URL.
+9. In AgentDroid > Signal, enter the Worker URL and SETUP_CODE. Generate or manually enter exactly 12 decimal digits, then pair.
 
-When pairing succeeds, the app stores the code and a fresh 256-bit device token encrypted with Android Keystore. The server stores only SHA-256 hashes of those values. The device token is never displayed or copied.
+The SETUP_CODE is not the 12-digit control code or the 20-digit approval challenge. Never share SETUP_CODE with ChatGPT. When pairing succeeds, the app stores the 12-digit control code and a fresh 256-bit device token encrypted using Android Keystore. D1 stores a server-keyed HMAC digest of the control code and a SHA-256 digest of the device token.
 
-Pairing with SETUP_CODE again replaces the previous control and device credentials. Keep SETUP_CODE private; do not paste it into ChatGPT.
+Re-pairing replaces the control/device credentials, expires all pending/approved sessions and fails queued/running jobs. This is the credential-revocation action.
+
+## Two-stage approval protocol
+
+The root route returns a generic 404.
+
+- GET /secret=12_DIGITS/ starts a new pending approval; it does not grant access or execute a command.
+- The Worker returns a random 20-digit challenge, an approval ID and a per-request 256-bit session URL.
+- AgentDroid's foreground main screen polls pending approvals and asks the owner to enter the exact challenge.
+- The owner must choose Accept this AI or Reject this AI.
+- Accept requires the correct challenge and grants only that one session for 12 hours.
+- Reject permanently denies that request. Its session URL always returns 403.
+- The 20-digit challenge expires after five minutes. Five incorrect attempts reject the request.
+- A new opening of the 12-digit URL always creates a new request, requiring another owner decision.
+
+The challenge proves that the requester who opened the URL received the matching value; it does not cryptographically prove that the requester is ChatGPT. The owner must only accept a request they just initiated.
 
 ## Routes
 
-See the repository-root [AGENTDROID_CONTROL.md](../../AGENTDROID_CONTROL.md). That file is the authoritative ChatGPT command contract.
+The root project file [AGENTDROID_CONTROL.md](../../AGENTDROID_CONTROL.md) is the authoritative operator contract. It contains the exact URL grammar and instructions for ChatGPT.
 
-- `GET /`: generic 404.
-- `GET /secret=CODE/`: authenticated JSON access/device status.
-- `GET /secret=CODE/command=NAME?request_id=UUID`: queue an allowlisted phone command.
-- `GET /secret=CODE/get=JOB_ID`: read job status and result.
-- `POST /api/pair`: app pairing; requires `X-Setup-Code`.
-- `GET /api/device/next`: authenticated phone polling.
-- `POST /api/device/result`: authenticated phone result upload.
+Before approval:
+- GET /secret=12_DIGITS/
 
-Every command requires a unique request ID so duplicate clicks/link previews do not intentionally enqueue multiple jobs. Commands are read-only and allowlisted.
+After approval, all commands use the returned /session=RANDOM_TOKEN/ URL:
+- GET /session=TOKEN/
+- GET /session=TOKEN/command=NAME?request_id=UUID
+- GET /session=TOKEN/get=JOB_ID
+
+Phone command allowlist: crawl, inspect, audit, diagnostics, logs and html.
+
+Cloud headless command allowlist: headless_html and headless_markdown.
+
+Internal device-only endpoints:
+- POST /api/pair (requires X-Setup-Code)
+- GET /api/device/approvals
+- POST /api/device/approval
+- GET /api/device/next
+- POST /api/device/result
+
+Phone polling and result upload require the separate 256-bit device token in the Authorization header. The token is never embedded in a URL.
+
+Every command requires a unique request ID. Duplicate request IDs map to the original job within the approved session.
 
 ## Headless Chrome
 
-The Worker has a Cloudflare Browser Run binding named `BROWSER`. It supports:
+The Worker uses the Cloudflare Browser Run binding BROWSER:
+- headless_html calls the content Quick Action to return fully rendered HTML, including the head element after JavaScript execution.
+- headless_markdown calls the markdown Quick Action.
 
-- `headless_html`: calls the Browser Run `content` Quick Action to return rendered HTML, including `<head>` after JavaScript execution.
-- `headless_markdown`: calls the `markdown` Quick Action.
+This is Cloudflare-hosted Chrome, separate from the Android WebView. It has no Android cookies or logged-in phone session. It only accepts public HTTP/HTTPS target URLs, standard ports, no URL credentials and basic private-address/hostname rejection rules. Do not request internal or authenticated resources. A result is limited to about 90 KB of rendered content, and all stored results are limited to 250 KB.
 
-The headless browser runs in Cloudflare, not on the phone. It uses a clean browser context without the Android WebView cookies. Results are limited to 90 KB of rendered content. The Cloudflare Workers Free plan currently includes 10 browser minutes/day and up to three concurrent browser sessions; check Cloudflare's current usage page before running larger workloads.
+Cloudflare documentation:
+- https://developers.cloudflare.com/browser-run/
+- https://developers.cloudflare.com/browser-run/quick-actions/
+- https://developers.cloudflare.com/browser-run/quick-actions/content-endpoint/
 
-## Android polling
+Cloudflare plan limits can change. Check the current Browser Run usage limits before large crawls.
 
-AgentDroid polls every six seconds while its main screen is foregrounded. Android may pause polling when the app is backgrounded, the screen/process is stopped, or battery restrictions apply. Open AgentDroid and keep it active for phone-side commands. Cloud headless commands do not require the phone to be online.
+## Android operation
 
-## Security
+AgentDroid polls every six seconds while its MainActivity is foregrounded. Pending approval prompts also require the app to be foregrounded. Android may pause the app when backgrounded, killed or restricted by battery settings. Keep AgentDroid open during approval and phone-side commands. Headless commands do not require the phone to be online.
 
-- Control code: exactly 12 or 20 digits; use the 20-digit mode where practical.
-- Device token: 32 cryptographically random bytes, stored encrypted locally and hashed by the Worker.
-- Setup secret: server-side secret used to pair/replace the phone.
-- Worker results: no-store, no-referrer and bounded by a 250 KB JSON limit.
-- Failed control-code and setup-code attempts are rate-limited using a hash of the request IP.
-- Headless target URLs must be public HTTP/HTTPS URLs on standard ports; credentials, local/private IPs and local hostnames are rejected.
-- Never send credentials or login cookies to the headless service.
+WorkManager periodic work has a 15-minute minimum interval, so it is not a substitute for a live six-second control channel. Do not promise always-on phone control while Android has stopped the app.
+
+## Security notes
+
+- Control code: exactly 12 decimal digits; it is an initial rendezvous key only.
+- Approval challenge: exactly 20 random decimal digits, unique per request, five-minute TTL.
+- Session token: 256 random bits, valid for 12 hours only after owner acceptance.
+- Device token: 256 random bits, generated and encrypted by Android Keystore.
+- SETUP_CODE: at least 24 random characters, stored as a Worker secret.
+- D1 stores HMAC-SHA-256 control-code and challenge digests, a device-token hash, approval status and bounded job results.
+- A rejected session token cannot be revived. Re-pairing invalidates every active session.
+- Worker responses are no-store and no-referrer.
+- The phone has no inbound HTTP port and no native JavaScript interface exposed to website code.
+- Do not send credentials, cookies, private pages or authenticated data to hosted headless Chrome.
