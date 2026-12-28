@@ -847,6 +847,80 @@ public final class MainActivity extends Activity {
         return drawable;
     }
 
+    private boolean resolveDarkTheme(String mode) {
+        if ("dark".equalsIgnoreCase(mode)) return true;
+        if ("light".equalsIgnoreCase(mode)) return false;
+        int current = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return current == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private void configureSystemBars() {
+        android.view.Window window = getWindow();
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.setStatusBarContrastEnforced(false);
+            window.setNavigationBarContrastEnforced(false);
+        }
+        int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+        if (!darkTheme) {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        window.getDecorView().setSystemUiVisibility(flags);
+    }
+
+    private void applyWindowInsets(final View root) {
+        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override public WindowInsets onApplyWindowInsets(View view, WindowInsets insets) {
+                int left = insets.getSystemWindowInsetLeft();
+                int top = insets.getSystemWindowInsetTop();
+                int right = insets.getSystemWindowInsetRight();
+                int bottom = insets.getSystemWindowInsetBottom();
+                if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
+                    android.view.DisplayCutout cutout = insets.getDisplayCutout();
+                    left = Math.max(left, cutout.getSafeInsetLeft());
+                    top = Math.max(top, cutout.getSafeInsetTop());
+                    right = Math.max(right, cutout.getSafeInsetRight());
+                    bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+                }
+                view.setPadding(left, top, right, bottom);
+                return insets;
+            }
+        });
+        root.requestApplyInsets();
+    }
+
+    private void showThemePicker() {
+        final SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        final String[] modes = {"system", "light", "dark"};
+        final String[] labels = {"Use device setting", "Light theme", "Dark theme"};
+        String current = prefs.getString(PREF_THEME, "system");
+        int selected = "light".equals(current) ? 1 : ("dark".equals(current) ? 2 : 0);
+        new AlertDialog.Builder(this)
+                .setTitle("Appearance")
+                .setSingleChoiceItems(labels, selected, (dialog, which) -> {
+                    prefs.edit().putString(PREF_THEME, modes[which]).apply();
+                    dialog.dismiss();
+                    recreate();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private int colorBackground() { return darkTheme ? Color.rgb(10, 16, 28) : Color.rgb(246, 248, 252); }
+    private int colorSurface() { return darkTheme ? Color.rgb(18, 28, 44) : Color.WHITE; }
+    private int colorField() { return darkTheme ? Color.rgb(27, 40, 59) : Color.rgb(242, 245, 250); }
+    private int colorTextPrimary() { return darkTheme ? Color.rgb(232, 239, 248) : Color.rgb(24, 34, 53); }
+    private int colorTextSecondary() { return darkTheme ? Color.rgb(165, 180, 202) : Color.rgb(94, 108, 130); }
+    private int colorAccent() { return darkTheme ? Color.rgb(82, 211, 194) : Color.rgb(22, 142, 134); }
+    private int colorAccentText() { return darkTheme ? Color.rgb(101, 223, 207) : Color.rgb(22, 101, 97); }
+    private int colorAccentSurface() { return darkTheme ? Color.rgb(24, 61, 64) : Color.rgb(225, 245, 242); }
+    private int colorButtonSurface() { return darkTheme ? Color.rgb(35, 49, 70) : Color.rgb(241, 244, 249); }
+    private int colorBorder() { return darkTheme ? Color.rgb(43, 58, 81) : Color.rgb(231, 236, 244); }
+
     private int dp(float value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
