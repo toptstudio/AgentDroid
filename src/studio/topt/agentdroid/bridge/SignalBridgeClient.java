@@ -1,5 +1,6 @@
 package studio.topt.agentdroid.bridge;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -28,6 +29,32 @@ public final class SignalBridgeClient {
         try {
             int status = connection.getResponseCode();
             if (status == HttpURLConnection.HTTP_NO_CONTENT) return null;
+            String content = readBody(connection, status);
+            if (status < 200 || status >= 300) throw new IllegalStateException("Signal server returned HTTP " + status + ": " + content);
+            return new JSONObject(content);
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    public static JSONArray pendingApprovals(String baseUrl, String deviceToken) throws Exception {
+        JSONObject response = get(endpoint(baseUrl, "/api/device/approvals"), deviceToken);
+        return response.optJSONArray("requests") == null ? new JSONArray() : response.optJSONArray("requests");
+    }
+
+    public static JSONObject decideApproval(String baseUrl, String deviceToken, String approvalId,
+                                            String decision, String verificationCode) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("approval_id", approvalId);
+        body.put("decision", decision);
+        body.put("verification_code", verificationCode == null ? "" : verificationCode);
+        return request("POST", endpoint(baseUrl, "/api/device/approval"), deviceToken, null, body);
+    }
+
+    private static JSONObject get(String endpoint, String deviceToken) throws Exception {
+        HttpURLConnection connection = open(endpoint, "GET", deviceToken, null);
+        try {
+            int status = connection.getResponseCode();
             String content = readBody(connection, status);
             if (status < 200 || status >= 300) throw new IllegalStateException("Signal server returned HTTP " + status + ": " + content);
             return new JSONObject(content);
