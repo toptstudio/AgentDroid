@@ -93,6 +93,10 @@ public final class SignalSettingsActivity extends Activity {
         accessUrl = text("Pair this app to create your private URL.");
         accessUrl.setTextIsSelectable(true);
         root.addView(accessUrl);
+        Button history = button("Connection history & blocked IPs");
+        root.addView(history);
+        history.setOnClickListener(v -> startActivity(new android.content.Intent(this, SignalAccessActivity.class)));
+
         Button copy = button("Copy private URL");
         root.addView(copy);
         copy.setOnClickListener(v -> copyAccessUrl());
