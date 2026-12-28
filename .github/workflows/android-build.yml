@@ -27,11 +27,24 @@ jobs:
       APP_VERSION_CODE: '1'
 
     steps:
-      - name: Check out AgentDroid source
-        uses: actions/checkout@v4
-        with:
-          ref: main
-          fetch-depth: 1
+      - name: Download AgentDroid source snapshot
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/agentdroid-source"
+          curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/zipball/main" \
+            -o "$RUNNER_TEMP/agentdroid-source.zip"
+          unzip -q "$RUNNER_TEMP/agentdroid-source.zip" -d "$RUNNER_TEMP/agentdroid-source"
+          SOURCE_ROOT="$(find "$RUNNER_TEMP/agentdroid-source" -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          test -n "$SOURCE_ROOT"
+          cp -a "$SOURCE_ROOT"/. "$GITHUB_WORKSPACE"/
+          test -s "$GITHUB_WORKSPACE/AndroidManifest.xml"
+          test -s "$GITHUB_WORKSPACE/src/studio/topt/agentdroid/MainActivity.java"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
