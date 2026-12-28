@@ -150,3 +150,144 @@ public final class MainActivity extends Activity {
         setContentView(root);
     }
 
+    private LinearLayout buildBrowserPane() {
+        LinearLayout pane = new LinearLayout(this);
+        pane.setOrientation(LinearLayout.VERTICAL);
+        pane.setBackground(cardBackground(Color.WHITE, 16));
+        pane.setClipToOutline(true);
+
+        LinearLayout toolbar = new LinearLayout(this);
+        toolbar.setOrientation(LinearLayout.HORIZONTAL);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.setPadding(dp(7), dp(7), dp(7), dp(5));
+        toolbar.setBackgroundColor(Color.WHITE);
+        Button back = smallButton("‹", true);
+        back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (browser.canGoBack()) browser.goBack(); } });
+        toolbar.addView(back, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        Button forward = smallButton("›", true);
+        forward.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (browser.canGoForward()) browser.goForward(); } });
+        LinearLayout.LayoutParams navParams = new LinearLayout.LayoutParams(dp(38), dp(38));
+        navParams.leftMargin = dp(4);
+        toolbar.addView(forward, navParams);
+
+        addressInput = new EditText(this);
+        addressInput.setSingleLine(true);
+        addressInput.setTextSize(13);
+        addressInput.setTextColor(Color.rgb(24, 34, 53));
+        addressInput.setHintTextColor(Color.rgb(119, 132, 153));
+        addressInput.setHint("Search or enter website address");
+        addressInput.setPadding(dp(10), 0, dp(10), 0);
+        addressInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        addressInput.setImeOptions(EditorInfo.IME_ACTION_GO);
+        addressInput.setBackground(cardBackground(Color.rgb(242, 245, 250), 10));
+        addressInput.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_GO || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
+                loadAddress();
+                return true;
+            }
+            return false;
+        });
+        LinearLayout.LayoutParams addressParams = new LinearLayout.LayoutParams(0, dp(40), 1f);
+        addressParams.leftMargin = dp(6);
+        toolbar.addView(addressInput, addressParams);
+        Button go = smallButton("Go", true);
+        go.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { loadAddress(); } });
+        LinearLayout.LayoutParams goParams = new LinearLayout.LayoutParams(dp(45), dp(38));
+        goParams.leftMargin = dp(5);
+        toolbar.addView(go, goParams);
+        pane.addView(toolbar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+
+        pageProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        pageProgress.setMax(100);
+        pageProgress.setProgress(0);
+        pageProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.rgb(22, 142, 134)));
+        pageProgress.setBackgroundColor(Color.rgb(231, 236, 244));
+        pane.addView(pageProgress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
+
+        pageStatus = new TextView(this);
+        pageStatus.setText("Starting browser…");
+        pageStatus.setTextSize(10);
+        pageStatus.setTextColor(Color.rgb(94, 108, 130));
+        pageStatus.setSingleLine(true);
+        pageStatus.setPadding(dp(12), dp(4), dp(12), dp(4));
+        pageStatus.setBackgroundColor(Color.WHITE);
+        pane.addView(pageStatus, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
+
+        browser = new WebView(this);
+        browser.setBackgroundColor(Color.WHITE);
+        browser.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        pane.addView(browser, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return pane;
+    }
+
+    private LinearLayout buildAgentPane() {
+        LinearLayout pane = new LinearLayout(this);
+        pane.setOrientation(LinearLayout.VERTICAL);
+        pane.setPadding(dp(12), dp(10), dp(12), dp(10));
+        pane.setBackground(cardBackground(Color.rgb(255, 255, 255), 16));
+        pane.setClipToOutline(true);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("Agent workspace");
+        title.setTextSize(15);
+        title.setTextColor(Color.rgb(24, 34, 53));
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        header.addView(title, new LinearLayout.LayoutParams(0, dp(30), 1f));
+        Button inspect = smallButton("Inspect", true);
+        inspect.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { inspectCurrentPage(true); } });
+        header.addView(inspect, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+        pane.addView(header, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
+
+        agentStatus = new TextView(this);
+        agentStatus.setText("LOCAL EXECUTOR  ·  READY");
+        agentStatus.setTextSize(9);
+        agentStatus.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        agentStatus.setTextColor(Color.rgb(22, 142, 134));
+        agentStatus.setPadding(dp(2), dp(2), dp(2), dp(5));
+        pane.addView(agentStatus, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(22)));
+
+        ScrollView outputScroll = new ScrollView(this);
+        outputScroll.setFillViewport(true);
+        outputScroll.setBackground(cardBackground(Color.rgb(246, 248, 252), 10));
+        agentOutput = new TextView(this);
+        agentOutput.setTextColor(Color.rgb(48, 61, 82));
+        agentOutput.setTextSize(11);
+        agentOutput.setLineSpacing(dp(2), 1f);
+        agentOutput.setPadding(dp(10), dp(9), dp(10), dp(9));
+        agentOutput.setTextIsSelectable(true);
+        outputScroll.addView(agentOutput, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        pane.addView(outputScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        taskInput = new EditText(this);
+        taskInput.setTextSize(13);
+        taskInput.setTextColor(Color.rgb(24, 34, 53));
+        taskInput.setHintTextColor(Color.rgb(119, 132, 153));
+        taskInput.setHint("Ask the agent to inspect, debug or control this page…");
+        taskInput.setMinLines(2);
+        taskInput.setMaxLines(3);
+        taskInput.setGravity(Gravity.TOP | Gravity.START);
+        taskInput.setPadding(dp(10), dp(8), dp(10), dp(8));
+        taskInput.setBackground(cardBackground(Color.rgb(246, 248, 252), 10));
+        pane.addView(taskInput, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(70)));
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        Button run = smallButton("Run task", true);
+        runButton = run;
+        run.setTextColor(Color.WHITE);
+        run.setBackground(cardBackground(Color.rgb(16, 24, 39), 9));
+        run.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (agentRunning) stopAgent(); else runTask(); } });
+        actions.addView(run, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        Button audit = smallButton("Audit", false);
+        audit.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { runLocalAudit(); } });
+        LinearLayout.LayoutParams auditParams = new LinearLayout.LayoutParams(0, dp(40), 0.7f);
+        auditParams.leftMargin = dp(6);
+        actions.addView(audit, auditParams);
+        pane.addView(actions, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        return pane;
+    }
+
