@@ -19,22 +19,15 @@ const HEADLESS_COMMANDS: Record<string, "content" | "markdown"> = {
   headless_markdown: "markdown"
 };
 const MAX_RESULT_BYTES = 250_000;
-
-function clipUtf8(value: string, maxBytes: number): string {
-  const encoder = new TextEncoder();
-  let output = "";
-  let used = 0;
-  for (const character of value) {
-    const size = encoder.encode(character).length;
-    if (used + size > maxBytes) break;
-    output += character;
-    used += size;
-  }
-  return output;
-}
+const APPROVAL_TTL_MS = 5 * 60 * 1000;
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
+}
+
+function noContent(): Response {
+  return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
 }
 
 function bytesToHex(bytes: ArrayBuffer): string {
@@ -45,7 +38,7 @@ async function sha256(value: string): Promise<string> {
   return bytesToHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
 }
 
-async function controlDigest(env: Env, value: string): Promise<string> {
+async function hmac(env: Env, value: string): Promise<string> {
   const key = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(env.SETUP_CODE),
@@ -63,17 +56,51 @@ function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
+function validControlCode(value: string): boolean {
+  return /^\d{12}$/.test(value);
+}
+
+function validRequestId(value: string): boolean {
+  return /^[A-Za-z0-9_-]{12,80}$/.test(value);
+}
+
+function randomDigits(length: number): string {
+  let result = "";
+  const bytes = new Uint8Array(64);
+  while (result.length < length) {
+    crypto.getRandomValues(bytes);
+    for (const value of bytes) {
+      if (value >= 250) continue;
+      result += String(value % 10);
+      if (result.length === length) break;
+    }
+  }
+  return result;
+}
+
+function randomSessionToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  let binary = "";
+  for (const value of bytes) binary += String.fromCharCode(value);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
 function bearer(request: Request): string {
   const value = request.headers.get("Authorization") || "";
   return value.startsWith("Bearer ") ? value.slice(7).trim() : "";
 }
 
-function validControlCode(value: string): boolean {
-  return /^\d{12}(?:\d{8})?$/.test(value);
-}
-
-function validRequestId(value: string): boolean {
-  return /^[A-Za-z0-9_-]{12,80}$/.test(value);
+function clipUtf8(value: string, maxBytes: number): string {
+  const encoder = new TextEncoder();
+  let output = "";
+  let used = 0;
+  for (const character of value) {
+    const size = encoder.encode(character).length;
+    if (used + size > maxBytes) break;
+    output += character;
+    used += size;
+  }
+  return output;
 }
 
 function safePublicUrl(value: string): URL | null {
@@ -86,11 +113,10 @@ function safePublicUrl(value: string): URL | null {
     if (host.includes(":") || !host.includes(".") || /^[0-9.]+$/.test(host) || /^0x[0-9a-f]+$/i.test(host)) return null;
     if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")
       || host === "metadata.google.internal" || host === "169.254.169.254"
-      || host === "127.0.0.1" || host === "::1" || host === "0.0.0.0"
+      || host === "127.0.0.1" || host === "0.0.0.0"
       || /^10\./.test(host) || /^192\.168\./.test(host)
       || /^172\.(1[6-9]|2\d|3[01])\./.test(host)
-      || /^169\.254\./.test(host) || /^fc[0-9a-f]{2}:/i.test(host)
-      || /^fe80:/i.test(host)) return null;
+      || /^169\.254\./.test(host)) return null;
     return url;
   } catch {
     return null;
@@ -99,7 +125,7 @@ function safePublicUrl(value: string): URL | null {
 
 async function failedAttempt(request: Request, env: Env): Promise<boolean> {
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-  const ipHash = await controlDigest(env, "ip:" + ip);
+  const ipHash = await hmac(env, "ip:" + ip);
   const now = Date.now();
   const row = await env.DB.prepare(
     "INSERT INTO auth_limits (ip_hash, window_started, attempts) VALUES (?, ?, 1) " +
@@ -111,14 +137,13 @@ async function failedAttempt(request: Request, env: Env): Promise<boolean> {
   return Number(row?.attempts || 0) > 10;
 }
 
-async function getConfig(env: Env): Promise<any> {
-  return env.DB.prepare("SELECT control_hash, device_hash, last_seen FROM bridge_config WHERE id = 1").first();
-}
-
 async function authorizeControl(request: Request, env: Env, code: string): Promise<any | null> {
-  const config = await getConfig(env);
+  if (!env.SETUP_CODE || env.SETUP_CODE.length < 24) return { configurationError: true };
+  const config = await env.DB.prepare(
+    "SELECT control_hash, device_hash, last_seen FROM bridge_config WHERE id = 1"
+  ).first();
   if (!config) return null;
-  const supplied = await controlDigest(env, code);
+  const supplied = await hmac(env, "control:" + code);
   if (!constantTimeEqual(supplied, String(config.control_hash))) {
     if (await failedAttempt(request, env)) return { rateLimited: true };
     return null;
@@ -129,22 +154,98 @@ async function authorizeControl(request: Request, env: Env, code: string): Promi
 async function authorizeDevice(request: Request, env: Env): Promise<boolean> {
   const token = bearer(request);
   if (!/^[a-f0-9]{64}$/i.test(token)) return false;
-  const config = await getConfig(env);
+  const config = await env.DB.prepare(
+    "SELECT device_hash FROM bridge_config WHERE id = 1"
+  ).first();
   if (!config) return false;
   return constantTimeEqual(await sha256(token), String(config.device_hash));
 }
 
-async function createJob(env: Env, command: string, requestId: string, payload: unknown, status = "queued"): Promise<any> {
+async function createApproval(request: Request, env: Env): Promise<Response> {
+  const now = Date.now();
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const ipHash = await hmac(env, "ip:" + ip);
+  const recent = await env.DB.prepare(
+    "SELECT COUNT(*) AS total FROM approval_requests WHERE requester_ip_hash = ? AND created_at > ?"
+  ).bind(ipHash, now - 10 * 60 * 1000).first();
+  if (Number(recent?.total || 0) >= 3) return json({ error: "Too many new connection attempts from this network. Try again later." }, 429);
+
+  const pending = await env.DB.prepare(
+    "SELECT COUNT(*) AS total FROM approval_requests WHERE status = 'pending' AND expires_at > ?"
+  ).bind(now).first();
+  if (Number(pending?.total || 0) >= 5) return json({ error: "There are already several pending connection approvals. Review them in AgentDroid first." }, 429);
+
+  const approvalId = crypto.randomUUID();
+  const challenge = randomDigits(20);
+  const sessionToken = randomSessionToken();
+  const challengeHash = await hmac(env, "challenge:" + approvalId + ":" + challenge);
+  const sessionHash = await sha256(sessionToken);
+  const userAgent = (request.headers.get("User-Agent") || "Unknown browser").slice(0, 140);
   await env.DB.prepare(
-    "INSERT OR IGNORE INTO jobs (job_id, request_id, command, payload_json, status, result_json, error_text, created_at, updated_at) " +
-    "VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?)"
-  ).bind(crypto.randomUUID(), requestId, command, JSON.stringify(payload), status, Date.now(), Date.now()).run();
-  return env.DB.prepare(
-    "SELECT job_id, request_id, command, status, created_at, updated_at FROM jobs WHERE request_id = ?"
-  ).bind(requestId).first();
+    "INSERT INTO approval_requests " +
+    "(approval_id, challenge_hash, session_hash, status, created_at, expires_at, session_expires_at, decision_at, attempts, requester_ip_hash, requester_agent) " +
+    "VALUES (?, ?, ?, 'pending', ?, ?, NULL, NULL, 0, ?, ?)"
+  ).bind(approvalId, challengeHash, sessionHash, now, now + APPROVAL_TTL_MS, ipHash, userAgent).run();
+
+  return json({
+    status: "awaiting_owner_approval",
+    access: false,
+    approval_id: approvalId,
+    verification_code: challenge,
+    expires_at: new Date(now + APPROVAL_TTL_MS).toISOString(),
+    expires_in_seconds: Math.floor(APPROVAL_TTL_MS / 1000),
+    session_url: new URL("/session=" + sessionToken + "/", request.url).toString(),
+    instructions: "Enter the exact 20-digit verification_code in AgentDroid's pending connection dialog, then choose Accept this AI. Reject this AI to permanently deny this request. The 12-digit control code alone grants no access."
+  });
 }
 
-async function runHeadless(env: Env, job: any, action: string, target: URL): Promise<void> {
+async function findApprovedSession(env: Env, token: string): Promise<any | null> {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
+  const sessionHash = await sha256(token);
+  return env.DB.prepare(
+    "SELECT approval_id, status, expires_at, session_expires_at " +
+    "FROM approval_requests WHERE session_hash = ?"
+  ).bind(sessionHash).first();
+}
+
+async function sessionStatus(env: Env, token: string): Promise<{ row: any | null; response: Response | null }> {
+  const row = await findApprovedSession(env, token);
+  if (!row) return { row: null, response: json({ error: "Unknown session." }, 404) };
+  const now = Date.now();
+  if (row.status === "pending" && Number(row.expires_at) <= now) {
+    await env.DB.prepare(
+      "UPDATE approval_requests SET status = 'expired' WHERE approval_id = ? AND status = 'pending'"
+    ).bind(row.approval_id).run();
+    return { row, response: json({ access: false, status: "expired" }, 410) };
+  }
+  if (row.status === "rejected") return { row, response: json({ access: false, status: "rejected" }, 403) };
+  if (row.status === "expired") return { row, response: json({ access: false, status: "expired" }, 410) };
+  if (row.status === "pending") {
+    return { row, response: json({ access: false, status: "awaiting_owner_approval", approval_id: row.approval_id }, 202) };
+  }
+  if (row.status !== "approved" || !row.session_expires_at || Number(row.session_expires_at) <= now) {
+    if (row.status === "approved") {
+      await env.DB.prepare(
+        "UPDATE approval_requests SET status = 'expired' WHERE approval_id = ? AND status = 'approved'"
+      ).bind(row.approval_id).run();
+    }
+    return { row, response: json({ access: false, status: "session_expired" }, 410) };
+  }
+  return { row, response: null };
+}
+
+async function createPhoneJob(env: Env, approvalId: string, command: string, requestId: string): Promise<any> {
+  await env.DB.prepare(
+    "INSERT OR IGNORE INTO jobs " +
+    "(job_id, approval_id, request_id, command, payload_json, status, result_json, error_text, created_at, updated_at) " +
+    "VALUES (?, ?, ?, ?, ?, 'queued', NULL, NULL, ?, ?)"
+  ).bind(crypto.randomUUID(), approvalId, requestId, command, JSON.stringify({ target: "current_tab" }), Date.now(), Date.now()).run();
+  return env.DB.prepare(
+    "SELECT job_id, request_id, command, status, created_at, updated_at FROM jobs WHERE request_id = ? AND approval_id = ?"
+  ).bind(requestId, approvalId).first();
+}
+
+async function runHeadless(env: Env, job: any, action: "content" | "markdown", target: URL): Promise<void> {
   try {
     const response = await env.BROWSER.quickAction(action, {
       url: target.toString(),
@@ -152,14 +253,13 @@ async function runHeadless(env: Env, job: any, action: string, target: URL): Pro
       rejectRequestPattern: [
         "^https?://localhost([:/]|$)",
         "^https?://127\\.",
+        "^https?://0\\.",
         "^https?://10\\.",
         "^https?://192\\.168\\.",
         "^https?://172\\.(1[6-9]|2[0-9]|3[01])\\.",
         "^https?://169\\.254\\.",
         "^https?://metadata\\.google\\.internal",
-        "^https?://0\\.",
-        "^https?://\\[(?:fc|fd|fe80|::1)",
-        "^https?://\\[?::1\\]?"
+        "^https?://\\[(?:fc|fd|fe80|::1)"
       ]
     });
     const body = await response.text();
@@ -173,12 +273,14 @@ async function runHeadless(env: Env, job: any, action: string, target: URL): Pro
       truncated: limited.length < body.length,
       content: limited
     };
+    const bytes = new TextEncoder().encode(JSON.stringify(result)).length;
+    if (bytes > MAX_RESULT_BYTES) throw new Error("Rendered result exceeds the bridge storage limit.");
     await env.DB.prepare(
-      "UPDATE jobs SET status = ?, result_json = ?, error_text = NULL, updated_at = ? WHERE job_id = ?"
+      "UPDATE jobs SET status = ?, result_json = ?, error_text = NULL, updated_at = ? WHERE job_id = ? AND status = 'running'"
     ).bind(response.ok ? "completed" : "failed", JSON.stringify(result), Date.now(), job.job_id).run();
   } catch (error) {
     await env.DB.prepare(
-      "UPDATE jobs SET status = 'failed', error_text = ?, updated_at = ? WHERE job_id = ?"
+      "UPDATE jobs SET status = 'failed', error_text = ?, updated_at = ? WHERE job_id = ? AND status = 'running'"
     ).bind(String(error).slice(0, 1000), Date.now(), job.job_id).run();
   }
 }
@@ -188,45 +290,103 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
 
-    if (path === "/") return new Response("Not Found", {
-      status: 404,
-      headers: { "cache-control": "no-store", "x-robots-tag": "noindex, nofollow" }
-    });
+    if (path === "/") {
+      return new Response("Not Found", {
+        status: 404,
+        headers: { "cache-control": "no-store", "x-robots-tag": "noindex, nofollow" }
+      });
+    }
 
     if (path === "/api/pair" && request.method === "POST") {
-      if (!env.SETUP_CODE) return json({ error: "Server pairing is not configured." }, 503);
+      if (!env.SETUP_CODE || env.SETUP_CODE.length < 24) return json({ error: "Server pairing secret is not configured securely." }, 503);
       if (!constantTimeEqual(request.headers.get("X-Setup-Code") || "", env.SETUP_CODE)) {
-        if (await failedAttempt(request, env)) return json({ error: "Too many failed pairing attempts. Try again later." }, 429);
+        if (await failedAttempt(request, env)) return json({ error: "Too many failed pairing attempts." }, 429);
         return json({ error: "Pairing rejected." }, 403);
       }
       let body: any;
       try { body = await request.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
       const controlCode = String(body?.control_code || "");
       const deviceToken = String(body?.device_token || "");
-      if (!validControlCode(controlCode)) return json({ error: "Control code must contain exactly 12 or 20 digits." }, 400);
+      if (!validControlCode(controlCode)) return json({ error: "Control code must contain exactly 12 decimal digits." }, 400);
       if (!/^[a-f0-9]{64}$/i.test(deviceToken)) return json({ error: "Device token must be 32 random bytes encoded as hexadecimal." }, 400);
       const now = Date.now();
       await env.DB.prepare(
         "INSERT INTO bridge_config (id, control_hash, device_hash, created_at, last_seen) VALUES (1, ?, ?, ?, NULL) " +
         "ON CONFLICT(id) DO UPDATE SET control_hash = excluded.control_hash, device_hash = excluded.device_hash, created_at = excluded.created_at, last_seen = NULL"
-      ).bind(await controlDigest(env, controlCode), await sha256(deviceToken), now).run();
-      return json({ paired: true, control_digits: controlCode.length, device_token_saved: true });
+      ).bind(await hmac(env, "control:" + controlCode), await sha256(deviceToken), now).run();
+      return json({ paired: true, control_digits: 12, device_token_saved: true, pending_approvals_revoked: true });
+    }
+
+    if (path === "/api/device/approvals" && request.method === "GET") {
+      if (!await authorizeDevice(request, env)) return json({ error: "Device authentication failed." }, 401);
+      const now = Date.now();
+      await env.DB.prepare(
+        "UPDATE approval_requests SET status = 'expired' WHERE status = 'pending' AND expires_at <= ?"
+      ).bind(now).run();
+      const rows = await env.DB.prepare(
+        "SELECT approval_id, created_at, expires_at, requester_agent " +
+        "FROM approval_requests WHERE status = 'pending' AND expires_at > ? ORDER BY created_at DESC LIMIT 5"
+      ).bind(now).all();
+      return json({ requests: rows.results || [] });
+    }
+
+    if (path === "/api/device/approval" && request.method === "POST") {
+      if (!await authorizeDevice(request, env)) return json({ error: "Device authentication failed." }, 401);
+      let body: any;
+      try { body = await request.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
+      const approvalId = String(body?.approval_id || "");
+      const decision = String(body?.decision || "");
+      const suppliedCode = String(body?.verification_code || "");
+      if (!/^[a-f0-9-]{36}$/i.test(approvalId)) return json({ error: "Invalid approval request." }, 400);
+      const record = await env.DB.prepare(
+        "SELECT approval_id, challenge_hash, status, expires_at, attempts FROM approval_requests WHERE approval_id = ?"
+      ).bind(approvalId).first();
+      if (!record || record.status !== "pending" || Number(record.expires_at) <= Date.now()) {
+        return json({ error: "This approval request is no longer pending." }, 410);
+      }
+      if (decision === "reject") {
+        await env.DB.prepare(
+          "UPDATE approval_requests SET status = 'rejected', decision_at = ? WHERE approval_id = ? AND status = 'pending'"
+        ).bind(Date.now(), approvalId).run();
+        return json({ decision: "rejected", access: false });
+      }
+      if (decision !== "accept") return json({ error: "Decision must be accept or reject." }, 400);
+      if (!/^\d{20}$/.test(suppliedCode)) return json({ error: "Enter the exact 20-digit verification code." }, 400);
+      const suppliedHash = await hmac(env, "challenge:" + approvalId + ":" + suppliedCode);
+      if (!constantTimeEqual(suppliedHash, String(record.challenge_hash))) {
+        const attempts = Number(record.attempts || 0) + 1;
+        await env.DB.prepare(
+          "UPDATE approval_requests SET attempts = ?, status = ?, decision_at = ? WHERE approval_id = ? AND status = 'pending'"
+        ).bind(attempts, attempts >= 5 ? "rejected" : "pending", attempts >= 5 ? Date.now() : null, approvalId).run();
+        return json({ error: attempts >= 5 ? "Too many incorrect codes. This connection attempt has been rejected." : "Verification code did not match." }, 403);
+      }
+      const now = Date.now();
+      await env.DB.prepare(
+        "UPDATE approval_requests SET status = 'approved', decision_at = ?, session_expires_at = ? " +
+        "WHERE approval_id = ? AND status = 'pending' AND expires_at > ?"
+      ).bind(now, now + SESSION_TTL_MS, approvalId, now).run();
+      return json({ decision: "accepted", access: true, session_expires_at: new Date(now + SESSION_TTL_MS).toISOString() });
     }
 
     if (path === "/api/device/next" && request.method === "GET") {
       if (!await authorizeDevice(request, env)) return json({ error: "Device authentication failed." }, 401);
-      const heartbeatAt = Date.now();
-      await env.DB.prepare("UPDATE bridge_config SET last_seen = ? WHERE id = 1").bind(heartbeatAt).run();
+      const now = Date.now();
+      await env.DB.prepare("UPDATE bridge_config SET last_seen = ? WHERE id = 1").bind(now).run();
       await env.DB.prepare(
-        "UPDATE jobs SET status = 'failed', error_text = 'Phone task expired. Reopen AgentDroid and submit a new request.', updated_at = ? " +
-        "WHERE status = 'running' AND command IN ('crawl', 'inspect', 'audit', 'diagnostics', 'logs', 'html') AND updated_at < ?"
-      ).bind(heartbeatAt, heartbeatAt - 600000).run();
+        "UPDATE jobs SET status = 'failed', error_text = 'Phone task timed out. Reopen AgentDroid and send a new request.', updated_at = ? " +
+        "WHERE status = 'running' AND updated_at < ?"
+      ).bind(now, now - 10 * 60 * 1000).run();
+      const candidate = await env.DB.prepare(
+        "SELECT j.job_id FROM jobs j JOIN approval_requests a ON a.approval_id = j.approval_id " +
+        "WHERE j.status = 'queued' AND a.status = 'approved' AND a.session_expires_at > ? " +
+        "ORDER BY j.created_at LIMIT 1"
+      ).bind(now).first();
+      if (!candidate) return noContent();
       const job = await env.DB.prepare(
-        "UPDATE jobs SET status = 'running', updated_at = ? " +
-        "WHERE job_id = (SELECT job_id FROM jobs WHERE status = 'queued' ORDER BY created_at LIMIT 1) " +
-        "AND status = 'queued' RETURNING job_id, command, payload_json, created_at"
-      ).bind(Date.now()).first();
-      if (!job) return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
+        "UPDATE jobs SET status = 'running', updated_at = ? WHERE job_id = ? AND status = 'queued' " +
+        "RETURNING job_id, command, payload_json, created_at"
+      ).bind(now, candidate.job_id).first();
+      if (!job) return noContent();
       let payload = {};
       try { payload = JSON.parse(String(job.payload_json || "{}")); } catch { }
       return json({ job_id: job.job_id, command: job.command, payload });
@@ -243,35 +403,48 @@ export default {
       if (new TextEncoder().encode(resultJson).length > MAX_RESULT_BYTES) return json({ error: "Result exceeds the 250 KB limit." }, 413);
       const outcome = await env.DB.prepare(
         "UPDATE jobs SET status = ?, result_json = ?, error_text = ?, updated_at = ? " +
-        "WHERE job_id = ? AND status = 'running' RETURNING job_id"
-      ).bind(status, resultJson, String(body?.error || "").slice(0, 1000) || null, Date.now(), jobId).first();
-      if (!outcome) return json({ error: "Job not found or is no longer running." }, 404);
+        "WHERE job_id = ? AND status = 'running' AND approval_id IN " +
+        "(SELECT approval_id FROM approval_requests WHERE status = 'approved' AND session_expires_at > ?) RETURNING job_id"
+      ).bind(status, resultJson, String(body?.error || "").slice(0, 1000) || null, Date.now(), jobId, Date.now()).first();
+      if (!outcome) return json({ error: "Job not found, session expired, or job is no longer running." }, 404);
       return json({ saved: true, job_id: jobId });
     }
 
-    const route = path.match(/^\/secret=(\d{12}(?:\d{8})?)(?:\/(.*))?\/?$/);
-    if (!route || request.method !== "GET") return new Response("Not Found", { status: 404 });
-    const code = route[1];
-    const config = await authorizeControl(request, env, code);
-    if (!config) return json({ error: "Not found." }, 404);
-    if (config.rateLimited) return json({ error: "Too many failed attempts. Try again later." }, 429);
+    const initial = path.match(/^\/secret=(\d{12})\/?$/);
+    if (initial && request.method === "GET") {
+      const config = await authorizeControl(request, env, initial[1]);
+      if (!config) return json({ error: "Not found." }, 404);
+      if (config.configurationError) return json({ error: "Server pairing secret is not configured securely." }, 503);
+      if (config.rateLimited) return json({ error: "Too many failed attempts. Try again later." }, 429);
+      return createApproval(request, env);
+    }
 
-    const action = route[2] || "";
-    const online = config.last_seen != null && Date.now() - Number(config.last_seen) < 30000;
-    if (!action) return json({
-      access: "granted",
-      agent: { online, last_seen: config.last_seen ? new Date(Number(config.last_seen)).toISOString() : null },
-      command: null,
-      protocol: "AgentDroid Secret URL Protocol",
-      available: ["crawl", "inspect", "audit", "diagnostics", "logs", "html", "headless_html", "headless_markdown"]
-    });
+    const sessionRoute = path.match(/^\/session=([A-Za-z0-9_-]{43})(?:\/(.*))?\/?$/);
+    if (!sessionRoute || request.method !== "GET") return new Response("Not Found", { status: 404 });
+    const sessionToken = sessionRoute[1];
+    const action = sessionRoute[2] || "";
+    const session = await sessionStatus(env, sessionToken);
+    if (session.response) return session.response;
+    const approvalId = String(session.row.approval_id);
+
+    if (!action) {
+      const config = await env.DB.prepare("SELECT last_seen FROM bridge_config WHERE id = 1").first();
+      const online = config?.last_seen != null && Date.now() - Number(config.last_seen) < 30000;
+      return json({
+        access: true,
+        status: "approved",
+        agent: { online, last_seen: config?.last_seen ? new Date(Number(config.last_seen)).toISOString() : null },
+        session_expires_at: new Date(Number(session.row.session_expires_at)).toISOString(),
+        available: ["crawl", "inspect", "audit", "diagnostics", "logs", "html", "headless_html", "headless_markdown"]
+      });
+    }
 
     if (action.startsWith("get=")) {
       const requested = action.slice(4);
       const job = requested === "latest"
-        ? await env.DB.prepare("SELECT * FROM jobs ORDER BY created_at DESC LIMIT 1").first()
-        : await env.DB.prepare("SELECT * FROM jobs WHERE job_id = ?").bind(requested).first();
-      if (!job) return json({ error: "Job not found." }, 404);
+        ? await env.DB.prepare("SELECT * FROM jobs WHERE approval_id = ? ORDER BY created_at DESC LIMIT 1").bind(approvalId).first()
+        : await env.DB.prepare("SELECT * FROM jobs WHERE job_id = ? AND approval_id = ?").bind(requested, approvalId).first();
+      if (!job) return json({ error: "Job not found for this approved connection." }, 404);
       let result = null;
       try { result = job.result_json ? JSON.parse(String(job.result_json)) : null; } catch { result = job.result_json; }
       return json({
@@ -288,22 +461,26 @@ export default {
     if (!action.startsWith("command=")) return json({ error: "Unknown route." }, 404);
     const command = action.slice("command=".length);
     const requestId = url.searchParams.get("request_id") || "";
-    if (!validRequestId(requestId)) return json({ error: "Add a unique request_id (at least 12 letters/numbers) to prevent duplicate commands." }, 400);
+    if (!validRequestId(requestId)) return json({ error: "Add a unique request_id (UUID recommended) to prevent duplicate commands." }, 400);
 
     if (PHONE_COMMANDS.has(command)) {
-      const job = await createJob(env, command, requestId, { target: "current_tab" });
+      const job = await createPhoneJob(env, approvalId, command, requestId);
       return json({ accepted: true, command, job_id: job.job_id, status: job.status }, 202);
     }
 
     const browserAction = HEADLESS_COMMANDS[command];
     if (browserAction) {
       const target = safePublicUrl(url.searchParams.get("url") || "");
-      if (!target) return json({ error: "Provide a valid public HTTP or HTTPS url. Local/private hosts and custom ports are not allowed." }, 400);
-      const existing = await env.DB.prepare("SELECT * FROM jobs WHERE request_id = ?").bind(requestId).first();
+      if (!target) return json({ error: "Provide a valid public HTTP or HTTPS URL. Local/private hosts, credentials and custom ports are not allowed." }, 400);
+      const existing = await env.DB.prepare(
+        "SELECT * FROM jobs WHERE request_id = ? AND approval_id = ?"
+      ).bind(requestId, approvalId).first();
       if (existing) return json({ accepted: true, command, job_id: existing.job_id, status: existing.status, duplicate: true }, 202);
-      const job = await createJob(env, command, requestId, { url: target.toString() }, "running");
+      const job = await createPhoneJob(env, approvalId, command, requestId);
+      await env.DB.prepare("UPDATE jobs SET status = 'running', payload_json = ? WHERE job_id = ?")
+        .bind(JSON.stringify({ url: target.toString() }), job.job_id).run();
       await runHeadless(env, job, browserAction, target);
-      const completed = await env.DB.prepare("SELECT status FROM jobs WHERE job_id = ?").bind(job.job_id).first();
+      const completed = await env.DB.prepare("SELECT status FROM jobs WHERE job_id = ? AND approval_id = ?").bind(job.job_id, approvalId).first();
       return json({ accepted: true, command, job_id: job.job_id, status: completed?.status || "running" }, 202);
     }
 
