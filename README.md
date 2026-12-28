@@ -40,7 +40,9 @@ AgentDroid/
 - Local page audit for missing image descriptions, broken images, unlabeled controls, empty buttons/links and potential horizontal overflow.
 - Browser diagnostics for JavaScript console errors, main-frame navigation errors, HTTP errors and TLS certificate failures.
 - Local agent actions for navigation, back/forward, reload, scrolling, text search and page auditing.
-- Optional OpenAI-compatible Chat Completions endpoint for bounded, multi-step browser task planning.
+- Direct OpenAI connections use the Responses API with built-in web search and a strict `browser_action` function tool. Other compatible providers continue to use Chat Completions.
+- Default OpenAI model: `gpt-6.3-astra`; custom model names remain configurable.
+- Same-origin crawler is read-only (GET), capped at five HTML pages and one link depth, and never fetches external origins.
 - Model endpoint responses are size-limited, redirects are disabled and remote endpoints require HTTPS.
 - Provider API keys are encrypted using Android Keystore with AES-GCM.
 - Page-context sharing is disabled by default and requires explicit user consent.
