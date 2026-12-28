@@ -107,7 +107,10 @@ public final class AgentActionExecutor {
     public static String safeWebUrl(String input) {
         if (input == null) return null;
         String value = input.trim();
-        if (value.isEmpty() || value.length() > 2048 || value.chars().anyMatch(Character::isISOControl)) return null;
+        if (value.isEmpty() || value.length() > 2048) return null;
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return null;
+        }
         if (!value.matches("(?i)^https?://.*")) {
             if (!value.matches("(?i)^[a-z0-9.-]+(:[0-9]+)?(/[^\\s]*)?(\\?[^\\s]*)?(#[^\\s]*)?$")) return null;
             value = "https://" + value;
