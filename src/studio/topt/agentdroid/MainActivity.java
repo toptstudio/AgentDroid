@@ -66,6 +66,7 @@ public final class MainActivity extends Activity {
             "Never enter passwords, payment details, one-time codes, API keys or private credentials. Never fill login, payment or sensitive form fields. " +
             "Never click or submit controls that buy, pay, delete, remove, send, submit, transfer, publish, post, check out, change security settings or confirm consequential actions; use ask_user instead. " +
             "Use crawl_site only when the user explicitly asks to crawl, map or collect information across this site. It performs GET-only requests on the current origin, at most five HTML pages and one link depth; it excludes external sites and strips forms, scripts and sensitive URL parameters. " +
+            "For current facts, research questions and unfamiliar websites, use the OpenAI web_search tool when the configured endpoint provides it; distinguish sourced facts from page content and retain source links in the final answer. " +
             "Prefer read-only inspect, find_text and crawl_site. Choose one action at a time, keep within the task, and verify the result from the next snapshot. " +
             "Example: {\"action\":\"scroll_down\",\"amount\":500,\"message\":\"Reviewing the next section\"}. " +
             "When finished, use {\"action\":\"done\",\"message\":\"Clear completion summary\"}.";
@@ -86,10 +87,10 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
         SharedPreferences appearance = getSharedPreferences(PREFS, MODE_PRIVATE);
         darkTheme = resolveDarkTheme(appearance.getString(PREF_THEME, "system"));
         setTheme(darkTheme ? R.style.AppThemeDark : R.style.AppThemeLight);
-        super.onCreate(savedInstanceState);
         configureSystemBars();
         buildInterface();
         configureBrowser();
@@ -504,7 +505,7 @@ public final class MainActivity extends Activity {
                 SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
                 boolean share = prefs.getBoolean(PREF_SHARE, false);
                 String endpoint = prefs.getString(PREF_ENDPOINT, "https://api.openai.com/v1");
-                String model = prefs.getString(PREF_MODEL, "gpt-4.1-mini");
+                String model = prefs.getString(PREF_MODEL, "gpt-6.3-astra");
                 String key;
                 try { key = SecretStore.readApiKey(MainActivity.this); }
                 catch (Exception e) { key = ""; }
@@ -716,7 +717,7 @@ public final class MainActivity extends Activity {
 
         EditText endpoint = settingsField("Model endpoint", prefs.getString(PREF_ENDPOINT, "https://api.openai.com/v1"), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         form.addView(endpoint);
-        EditText model = settingsField("Model name", prefs.getString(PREF_MODEL, "gpt-4.1-mini"), InputType.TYPE_CLASS_TEXT);
+        EditText model = settingsField("Model name", prefs.getString(PREF_MODEL, "gpt-6.3-astra"), InputType.TYPE_CLASS_TEXT);
         form.addView(model);
         String existingKey;
         try { existingKey = SecretStore.readApiKey(this); } catch (Exception e) { existingKey = ""; }
