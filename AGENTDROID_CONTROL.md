@@ -63,7 +63,7 @@ For headless HTML, use `headless_html` with a fully qualified public URL. It run
 - **`headless_html`**: fully rendered page from Cloudflare Browser Run. Cloudflare's `/content` action returns HTML after JavaScript has executed, including the document head. It is an anonymous cloud browser, not the phone's cookies/session.
 - Neither mode is equivalent to server-side source files, Chrome DevTools Protocol network capture, or a complete source-map/debugger export.
 
-The Worker limits a single stored result to 250 KB. Android's `html` command truncates HTML at approximately 180,000 characters. A truncated result must be identified as truncated, never presented as complete source.
+The Worker limits a single stored result to 250 KB. Android's `html` command truncates HTML at approximately 30,000 characters. A truncated result must be identified as truncated, never presented as complete source.
 
 ## 5. Command allowlist and safety
 
