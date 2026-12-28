@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.InputFilter;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -42,7 +43,9 @@ import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.concurrent.ExecutorService;
@@ -95,6 +98,8 @@ public final class MainActivity extends Activity {
     private boolean signalPollInFlight;
     private boolean signalJobActive;
     private Runnable signalPollRunnable;
+    private final Set<String> shownApprovalRequests = new HashSet<String>();
+    private boolean approvalDialogShowing;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -768,17 +773,140 @@ public final class MainActivity extends Activity {
         signalPollInFlight = true;
         signalExecutor.execute(() -> {
             JSONObject job = null;
+            JSONArray approvals = null;
             String failure = null;
-            try { job = SignalBridgeClient.poll(base, token); }
-            catch (Exception e) { failure = e.getMessage(); }
-            final JSONObject received = job;
+            try {
+                approvals = SignalBridgeClient.pendingApprovals(base, token);
+                job = SignalBridgeClient.poll(base, token);
+            } catch (Exception e) {
+                failure = e.getMessage();
+            }
+            final JSONObject receivedJob = job;
+            final JSONArray receivedApprovals = approvals;
             final String error = failure;
             runOnUiThread(() -> {
                 signalPollInFlight = false;
                 if (!signalPolling) return;
-                if (received != null) handleSignalJob(received);
+                if (receivedApprovals != null) handlePendingApprovals(receivedApprovals);
+                if (receivedJob != null) handleSignalJob(receivedJob);
                 else if (error != null && !error.isEmpty()) setStatus("SIGNAL BRIDGE · RETRYING");
                 scheduleSignalPoll(signalJobActive ? 4000 : 6000);
+            });
+        });
+    }
+
+    private void handlePendingApprovals(JSONArray approvals) {
+        if (approvalDialogShowing || approvals == null || approvals.length() == 0) return;
+        for (int i = 0; i < approvals.length(); i++) {
+            JSONObject request = approvals.optJSONObject(i);
+            if (request == null) continue;
+            String approvalId = request.optString("approval_id", "");
+            if (approvalId.isEmpty() || shownApprovalRequests.contains(approvalId)) continue;
+            shownApprovalRequests.add(approvalId);
+            showApprovalDialog(approvalId, request.optLong("expires_at", 0L));
+            return;
+        }
+    }
+
+    private void showApprovalDialog(final String approvalId, long expiresAt) {
+        if (isFinishing() || isDestroyed() || approvalDialogShowing) return;
+        approvalDialogShowing = true;
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(8), dp(20), dp(6));
+
+        TextView explanation = new TextView(this);
+        explanation.setText("A remote browser session has requested access to AgentDroid. The requester was given a one-time 20-digit verification code. Enter the exact code shown in the ChatGPT conversation that you initiated.");
+        explanation.setTextColor(colorTextPrimary());
+        explanation.setTextSize(13);
+        content.addView(explanation);
+
+        TextView expiry = new TextView(this);
+        expiry.setText("This request expires at " + (expiresAt > 0 ? new java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date(expiresAt)) : "soon") + ". Approval grants one session for 12 hours.");
+        expiry.setTextColor(colorTextSecondary());
+        expiry.setTextSize(11);
+        expiry.setPadding(0, dp(8), 0, dp(5));
+        content.addView(expiry);
+
+        EditText verification = new EditText(this);
+        verification.setSingleLine(true);
+        verification.setTextSize(18);
+        verification.setTextColor(colorTextPrimary());
+        verification.setHint("Enter the 20-digit verification code");
+        verification.setInputType(InputType.TYPE_CLASS_NUMBER);
+        verification.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
+        verification.setPadding(dp(10), 0, dp(10), 0);
+        verification.setBackground(cardBackground(colorField(), 9));
+        content.addView(verification, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)));
+
+        TextView caution = new TextView(this);
+        caution.setText("The code proves that this requester received the challenge. It does not cryptographically prove the requester is ChatGPT. Accept only when you have just opened your private URL to connect this conversation.");
+        caution.setTextColor(darkTheme ? Color.rgb(245, 190, 120) : Color.rgb(138, 75, 22));
+        caution.setTextSize(11);
+        caution.setPadding(0, dp(8), 0, 0);
+        content.addView(caution);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Approve AI connection?")
+                .setView(content)
+                .setNegativeButton("Reject this AI", null)
+                .setPositiveButton("Accept this AI", null)
+                .setCancelable(false)
+                .create();
+        dialog.setOnShowListener(ignored -> {
+            Button accept = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            Button reject = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+            accept.setOnClickListener(v -> {
+                String code = verification.getText().toString().trim();
+                if (!code.matches("\\d{20}")) {
+                    verification.setError("Enter exactly 20 digits.");
+                    return;
+                }
+                accept.setEnabled(false);
+                reject.setEnabled(false);
+                submitApprovalDecision(approvalId, "accept", code, dialog, accept, reject);
+            });
+            reject.setOnClickListener(v -> {
+                accept.setEnabled(false);
+                reject.setEnabled(false);
+                submitApprovalDecision(approvalId, "reject", "", dialog, accept, reject);
+            });
+        });
+        dialog.setOnDismissListener(ignored -> approvalDialogShowing = false);
+        dialog.show();
+    }
+
+    private void submitApprovalDecision(String approvalId, String decision, String code,
+                                        AlertDialog dialog, Button accept, Button reject) {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String base = prefs.getString("signal_bridge_url", "");
+        String deviceToken;
+        try { deviceToken = studio.topt.agentdroid.security.BridgeCredentialStore.readDeviceToken(this); }
+        catch (Exception e) { deviceToken = ""; }
+        final String token = deviceToken;
+        signalExecutor.execute(() -> {
+            String failure = null;
+            try {
+                SignalBridgeClient.decideApproval(base, token, approvalId, decision, code);
+            } catch (Exception e) {
+                failure = e.getMessage();
+            }
+            final String error = failure;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (error == null) {
+                    dialog.dismiss();
+                    shownApprovalRequests.add(approvalId);
+                    appendOutput("REMOTE CONNECTION · " + approvalId.substring(0, Math.min(8, approvalId.length())) +
+                            " · " + ("accept".equals(decision) ? "APPROVED for 12 hours" : "REJECTED"));
+                    setStatus("SIGNAL BRIDGE · " + ("accept".equals(decision) ? "SESSION APPROVED" : "REQUEST REJECTED"));
+                    Toast.makeText(this, "Connection " + ("accept".equals(decision) ? "approved." : "rejected."), Toast.LENGTH_LONG).show();
+                } else {
+                    accept.setEnabled(true);
+                    reject.setEnabled(true);
+                    appendOutput("CONNECTION APPROVAL · " + error);
+                    Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+                }
             });
         });
     }
