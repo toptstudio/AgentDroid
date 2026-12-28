@@ -159,7 +159,7 @@ public final class SignalSettingsActivity extends Activity {
     private void pair() {
         String base = SignalBridgeClient.normalizeBaseUrl(baseUrl.getText().toString());
         String code = controlCode.getText().toString().trim();
-        String setup = setupCode.getText().toString();
+        String setup = setupCode.getText().toString().trim();
         int expectedLength = twentyDigits.isChecked() ? 20 : 12;
         if (base == null) {
             baseUrl.setError("Enter a valid HTTPS Worker address.");
