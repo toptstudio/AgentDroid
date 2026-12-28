@@ -51,6 +51,12 @@ public final class SignalBridgeClient {
         return request("POST", endpoint(baseUrl, "/api/device/approval"), deviceToken, null, body);
     }
 
+    public static JSONObject updateDeviceProfile(String baseUrl, String deviceToken, JSONObject profile) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("profile", profile == null ? new JSONObject() : profile);
+        return request("POST", endpoint(baseUrl, "/api/device/profile"), deviceToken, null, body);
+    }
+
     public static JSONObject getHistory(String baseUrl, String deviceToken) throws Exception {
         return get(endpoint(baseUrl, "/api/device/history"), deviceToken);
     }

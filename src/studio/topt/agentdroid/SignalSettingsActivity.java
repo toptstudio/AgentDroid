@@ -62,6 +62,8 @@ public final class SignalSettingsActivity extends Activity {
         root.addView(title);
 
         root.addView(text("Create a private URL for ChatGPT. Opening that URL only starts a pending approval. It does not grant access. Each requester receives a separate one-time 20-digit challenge that you must enter in AgentDroid and explicitly accept."));
+        root.addView(label("This Android device"));
+        root.addView(text(DeviceProfile.summary(DeviceProfile.collect(this)) + ". No serial number, IMEI or Android ID is collected."));
 
         root.addView(label("Cloudflare Worker HTTPS URL"));
         baseUrl = field("https://your-worker.workers.dev", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
@@ -162,6 +164,8 @@ public final class SignalSettingsActivity extends Activity {
             try {
                 JSONObject response = SignalBridgeClient.pair(base, setup, code, deviceToken);
                 if (!response.optBoolean("paired")) throw new IllegalStateException("The server did not confirm pairing.");
+                try { SignalBridgeClient.updateDeviceProfile(base, deviceToken, DeviceProfile.collect(this)); }
+                catch (Exception ignored) { }
                 BridgeCredentialStore.saveControlCode(this, code);
                 BridgeCredentialStore.saveDeviceToken(this, deviceToken);
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("signal_bridge_url", base).apply();

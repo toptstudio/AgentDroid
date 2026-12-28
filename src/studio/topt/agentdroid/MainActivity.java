@@ -39,6 +39,7 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -609,6 +610,10 @@ public final class MainActivity extends Activity {
             finishAgent("Stopped after seven tool steps to prevent an unbounded automation loop. Review the page and run another task as needed.");
             return;
         }
+        if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_SHARE, false)) {
+            finishAgent("Cloud request stopped because page-context sharing is disabled. Enable it explicitly in AI model settings to send page data to the configured provider.");
+            return;
+        }
         JSONObject context = PageInspector.compactContext(page, diagnosticLog.snapshot());
         String actionResult = previousActionResult == null || previousActionResult.trim().isEmpty()
                 ? "No previous browser action in this task."
@@ -803,12 +808,12 @@ public final class MainActivity extends Activity {
             String approvalId = request.optString("approval_id", "");
             if (approvalId.isEmpty() || shownApprovalRequests.contains(approvalId)) continue;
             shownApprovalRequests.add(approvalId);
-            showApprovalDialog(approvalId, request.optLong("expires_at", 0L), request.optString("requester_ip", "Unavailable"), request.optString("requester_agent", "Unknown browser"));
+            showApprovalDialog(approvalId, request.optLong("expires_at", 0L), request.optString("requester_ip", "Unavailable"), request.optString("requester_device", "Not reported by browser"), request.optString("requester_agent", "Unknown browser"));
             return;
         }
     }
 
-    private void showApprovalDialog(final String approvalId, long expiresAt, String requesterIp, String requesterAgent) {
+    private void showApprovalDialog(final String approvalId, long expiresAt, String requesterIp, String requesterDevice, String requesterAgent) {
         if (isFinishing() || isDestroyed() || approvalDialogShowing) return;
         approvalDialogShowing = true;
         LinearLayout content = new LinearLayout(this);
@@ -822,7 +827,7 @@ public final class MainActivity extends Activity {
         content.addView(explanation);
 
         TextView requester = new TextView(this);
-        requester.setText("SOURCE IP: " + requesterIp + "\\nBROWSER: " + requesterAgent);
+        requester.setText("SOURCE IP: " + requesterIp + "\nREPORTED DEVICE: " + requesterDevice + "\nBROWSER: " + requesterAgent);
         requester.setTextColor(colorTextSecondary());
         requester.setTextSize(11);
         requester.setPadding(0, dp(8), 0, dp(5));
@@ -1011,9 +1016,25 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void publishDeviceProfile() {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String base = prefs.getString("signal_bridge_url", "");
+        if (base.isEmpty()) return;
+        String token;
+        try { token = studio.topt.agentdroid.security.BridgeCredentialStore.readDeviceToken(this); }
+        catch (Exception e) { return; }
+        if (token.isEmpty()) return;
+        JSONObject profile = DeviceProfile.collect(this);
+        signalExecutor.execute(() -> {
+            try { SignalBridgeClient.updateDeviceProfile(base, token, profile); }
+            catch (Exception ignored) { }
+        });
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        publishDeviceProfile();
         startSignalPolling();
     }
 
@@ -1045,14 +1066,25 @@ public final class MainActivity extends Activity {
         form.addView(apiKey);
 
         CheckBox share = new CheckBox(this);
-        share.setText("Allow sending sanitized page text, page structure and requested same-site crawl results to this model");
+        share.setText("Enable page-context sharing with the configured cloud model");
         share.setTextSize(12);
         share.setTextColor(colorTextPrimary());
         share.setChecked(prefs.getBoolean(PREF_SHARE, false));
+        share.setOnClickListener(v -> {
+            if (share.isChecked() && !prefs.getBoolean(PREF_SHARE, false)) {
+                share.setChecked(false);
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("Enable page-context sharing?")
+                        .setMessage("When enabled and saved, sanitized page text, page structure, selected links and controls, layout hints, and crawl results you request may be sent to the configured cloud model provider. Do not enable this on private or sensitive pages. You can turn it off at any time.")
+                        .setNegativeButton("Keep disabled", null)
+                        .setPositiveButton("Enable sharing", (d, which) -> share.setChecked(true))
+                        .show();
+            }
+        });
         form.addView(share, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView warning = new TextView(this);
-        warning.setText("Remote model endpoints must use HTTPS. The crawler performs GET-only requests on the current origin, skips external sites and excludes forms, scripts, hidden content and common secret-bearing URL parameters. Never enable sharing for sensitive or untrusted pages.");
+        warning.setText("Page sharing is OFF by default. It sends sanitized page context only after you explicitly enable the checkbox, confirm the warning, and save. Remote model endpoints must use HTTPS. Crawl requests are same-origin GET only; forms, scripts, hidden content and common secret-bearing URL parameters are excluded. Avoid sharing private or sensitive pages.");
         warning.setTextColor(colorTextSecondary());
         warning.setTextSize(11);
         warning.setPadding(0, dp(8), 0, 0);

@@ -35,6 +35,7 @@ Android task coordinator
 - `AgentActionExecutor`: local validation and execution for navigation, history, scrolling, click, type and text search.
 - `CloudModelClient`: optional OpenAI-compatible chat-completions request with timeouts, bounded response body and HTTPS enforcement for remote endpoints.
 - `SecretStore`: API-key storage using an Android Keystore key and AES-GCM authenticated encryption.
+- `DeviceProfile`: reports the handset manufacturer/model, Android release/API level and AgentDroid app version; it excludes hardware-unique identifiers.
 
 ## Action policy
 
@@ -51,7 +52,8 @@ The inspector can see only content available in the live page DOM and stylesheet
 ## Security boundaries
 
 - Website content is untrusted input and never becomes system instructions.
-- Page context is shared with a model only after the user enables the consent option.
+- Page context is shared with a cloud model only after the user explicitly enables the setting, confirms its warning and saves it; `MainActivity` checks the preference before every model step.
+- The Android handset profile is sent only over the device-token-authenticated HTTPS bridge. Remote requester device labels are derived from untrusted User-Agent strings and are shown as estimates.
 - Provider credentials are encrypted with Android Keystore AES-GCM.
 - Remote model endpoints must use HTTPS; plain HTTP is restricted to a loopback endpoint with no API key.
 - TLS certificate failures are cancelled, not bypassed.

@@ -10,13 +10,13 @@ Prerequisites: Cloudflare account, Node.js/npm and Wrangler.
 2. Authenticate with npx wrangler login.
 3. Create D1: npx wrangler d1 create agentdroid-signal.
 4. Copy the returned database ID into wrangler.jsonc, replacing REPLACE_WITH_D1_DATABASE_ID.
-5. Apply both D1 migrations: npx wrangler d1 migrations apply agentdroid-signal --remote.
+5. Apply all D1 migrations in order: npx wrangler d1 migrations apply agentdroid-signal --remote.
 6. Create a long random pairing secret of at least 24 characters and set it with npx wrangler secret put SETUP_CODE.
 7. Deploy with npx wrangler deploy.
 8. Copy the deployed HTTPS Worker URL.
 9. In AgentDroid > Signal, enter the Worker URL and SETUP_CODE. Generate or manually enter exactly 12 decimal digits, then pair.
 
-The SETUP_CODE is not the 12-digit control code or the 20-digit approval challenge. Never share SETUP_CODE with ChatGPT. When pairing succeeds, the app stores the 12-digit control code and a fresh 256-bit device token encrypted using Android Keystore. D1 stores a server-keyed HMAC digest of the control code and a SHA-256 digest of the device token.
+The SETUP_CODE is not the 12-digit control code or the 20-digit approval challenge. Never share SETUP_CODE with ChatGPT. When pairing succeeds, the app stores the 12-digit control code and a fresh 256-bit device token encrypted using Android Keystore. D1 stores a server-keyed HMAC digest of the control code, a SHA-256 digest of the device token and a limited handset profile (manufacturer/model, Android release/API level and app version). No serial, IMEI or Android ID is collected.
 
 Re-pairing replaces the control/device credentials, expires all pending/approved sessions and fails queued/running jobs. This is the credential-revocation action.
 
@@ -53,6 +53,7 @@ Cloud headless command allowlist: headless_html and headless_markdown.
 
 Internal device-only endpoints:
 - POST /api/pair (requires X-Setup-Code)
+- POST /api/device/profile (requires the device-token Authorization header; saves a limited handset profile)
 - GET /api/device/approvals
 - POST /api/device/approval
 - GET /api/device/next
@@ -90,7 +91,7 @@ WorkManager periodic work has a 15-minute minimum interval, so it is not a subst
 - Session token: 256 random bits, valid for 12 hours only after owner acceptance.
 - Device token: 256 random bits, generated and encrypted by Android Keystore.
 - SETUP_CODE: at least 24 random characters, stored as a Worker secret.
-- D1 stores HMAC-SHA-256 control-code and challenge digests, a device-token hash, approval status and bounded job results.
+- D1 stores HMAC-SHA-256 control-code and challenge digests, a device-token hash, a limited Android handset profile, approval status and bounded job results. Requester device labels are inferred from untrusted User-Agent strings.
 - A rejected session token cannot be revived. Re-pairing invalidates every active session.
 - Worker responses are no-store and no-referrer.
 - The phone has no inbound HTTP port and no native JavaScript interface exposed to website code.

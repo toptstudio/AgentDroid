@@ -103,6 +103,49 @@ function clipUtf8(value: string, maxBytes: number): string {
   return output;
 }
 
+function profileText(value: unknown, maxLength = 80): string {
+  return String(value ?? "").replace(/[\r\n\t]/g, " ").trim().slice(0, maxLength);
+}
+
+function cleanDeviceProfile(value: any): Record<string, string | number> {
+  const sdk = Number(value?.android_sdk);
+  const versionCode = Number(value?.app_version_code);
+  return {
+    manufacturer: profileText(value?.manufacturer),
+    brand: profileText(value?.brand),
+    model: profileText(value?.model),
+    device: profileText(value?.device),
+    product: profileText(value?.product),
+    android_release: profileText(value?.android_release, 32),
+    android_sdk: Number.isFinite(sdk) ? Math.max(0, Math.min(999, Math.trunc(sdk))) : 0,
+    app_version: profileText(value?.app_version, 32),
+    app_version_code: Number.isFinite(versionCode) ? Math.max(0, Math.trunc(versionCode)) : 0
+  };
+}
+
+function storedDeviceProfile(value: unknown): Record<string, string | number> {
+  try { return cleanDeviceProfile(JSON.parse(String(value || "{}"))); }
+  catch { return cleanDeviceProfile({}); }
+}
+
+function identifyRequesterDevice(userAgent: string): string {
+  const ua = String(userAgent || "");
+  if (/\bAndroid\b/i.test(ua)) {
+    const match = /Android\s+[^;)]+;\s*([^;)]+)/i.exec(ua);
+    const model = match ? match[1].replace(/\s+Build\/.*$/i, "").replace(/[^A-Za-z0-9 ._()+-]/g, "").trim() : "";
+    if (model && !/^(k|wv|mobile|unknown|linux)$/i.test(model)) return "Android · " + model.slice(0, 60);
+    return "Android device (model not exposed by browser)";
+  }
+  if (/\biPad\b/i.test(ua)) return "iPad (exact model not exposed)";
+  if (/\biPhone\b/i.test(ua)) return "iPhone (exact model not exposed)";
+  if (/\bWindows NT\b/i.test(ua)) return "Windows device";
+  if (/\bCrOS\b/i.test(ua)) return "ChromeOS device";
+  if (/\bMacintosh\b|\bMac OS X\b/i.test(ua)) return "Mac";
+  if (/\bLinux\b/i.test(ua)) return "Linux device";
+  if (/bot|crawler|spider/i.test(ua)) return "Automated client (reported User-Agent)";
+  return "Unknown device";
+}
+
 function safePublicUrl(value: string): URL | null {
   try {
     const url = new URL(value);
@@ -197,6 +240,7 @@ async function createApproval(request: Request, env: Env): Promise<Response> {
     expires_at: new Date(now + APPROVAL_TTL_MS).toISOString(),
     expires_in_seconds: Math.floor(APPROVAL_TTL_MS / 1000),
     session_url: new URL("/session=" + sessionToken + "/", request.url).toString(),
+    requester_device: identifyRequesterDevice(userAgent),
     instructions: "Enter the exact 20-digit verification_code in AgentDroid's pending connection dialog, then choose Accept this AI. Reject this AI to permanently deny this request. The 12-digit control code alone grants no access."
   });
 }
@@ -326,12 +370,28 @@ export default {
     }
 
 
+    if (path === "/api/device/profile" && request.method === "POST") {
+      if (!await authorizeDevice(request, env)) return json({ error: "Device authentication failed." }, 401);
+      let body: any;
+      try { body = await request.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
+      const profile = cleanDeviceProfile(body?.profile);
+      if (!profile.model) return json({ error: "An Android device model is required." }, 400);
+      await env.DB.prepare("UPDATE bridge_config SET device_info_json = ? WHERE id = 1")
+        .bind(JSON.stringify(profile)).run();
+      return json({ saved: true, device_profile: profile });
+    }
+
     if (path === "/api/device/history" && request.method === "GET") {
       if (!await authorizeDevice(request, env)) return json({ error: "Device authentication failed." }, 401);
       const rows = await env.DB.prepare(
         "SELECT approval_id, status, created_at, expires_at, decision_at, session_expires_at, requester_ip, requester_agent FROM approval_requests ORDER BY created_at DESC LIMIT 100"
       ).all();
-      return json({ requests: rows.results || [] });
+      const config = await env.DB.prepare("SELECT device_info_json FROM bridge_config WHERE id = 1").first();
+      const requests = (rows.results || []).map((row: any) => ({
+        ...row,
+        requester_device: identifyRequesterDevice(String(row.requester_agent || ""))
+      }));
+      return json({ requests, device_profile: storedDeviceProfile(config?.device_info_json) });
     }
 
     if (path === "/api/device/blocklist" && request.method === "GET") {
@@ -376,7 +436,11 @@ export default {
         "SELECT approval_id, created_at, expires_at, requester_agent, requester_ip " +
         "FROM approval_requests WHERE status = 'pending' AND expires_at > ? ORDER BY created_at DESC LIMIT 5"
       ).bind(now).all();
-      return json({ requests: rows.results || [] });
+      const requests = (rows.results || []).map((row: any) => ({
+        ...row,
+        requester_device: identifyRequesterDevice(String(row.requester_agent || ""))
+      }));
+      return json({ requests });
     }
 
     if (path === "/api/device/approval" && request.method === "POST") {
@@ -477,12 +541,16 @@ export default {
     const approvalId = String(session.row.approval_id);
 
     if (!action) {
-      const config = await env.DB.prepare("SELECT last_seen FROM bridge_config WHERE id = 1").first();
+      const config = await env.DB.prepare("SELECT last_seen, device_info_json FROM bridge_config WHERE id = 1").first();
       const online = config?.last_seen != null && Date.now() - Number(config.last_seen) < 30000;
       return json({
         access: true,
         status: "approved",
-        agent: { online, last_seen: config?.last_seen ? new Date(Number(config.last_seen)).toISOString() : null },
+        agent: {
+          online,
+          last_seen: config?.last_seen ? new Date(Number(config.last_seen)).toISOString() : null,
+          device_profile: storedDeviceProfile(config?.device_info_json)
+        },
         session_expires_at: new Date(Number(session.row.session_expires_at)).toISOString(),
         available: ["crawl", "inspect", "audit", "diagnostics", "logs", "html", "headless_html", "headless_markdown"]
       });

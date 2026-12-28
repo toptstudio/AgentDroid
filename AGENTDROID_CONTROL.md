@@ -106,7 +106,7 @@ Keep the returned session_url private. Do not put it in source files, issue comm
 - Re-pairing the Android app with SETUP_CODE invalidates all old pending/approved sessions and queued/running jobs.
 - There is no bypass or fallback from a failed approval.
 
-The app's dialog describes the requester as a remote browser requester, not a verified ChatGPT identity. The Signal settings screen links to **Connection history & blocked IPs**. It shows up to 100 recent requests with source IP, browser User-Agent, time and decision status. The Blocked IPs tab lists owner-blocked addresses; each entry can be unblocked. Blocking an IP rejects its pending/approved sessions and prevents new requests from that IP. This is network-level filtering, not a person identity system; shared IPs, VPNs and carrier NAT can affect multiple users. An HTTP User-Agent is not identity proof. The owner must only accept when they intentionally initiated the matching connection.
+The app's approval dialog shows the source IP, raw browser User-Agent and a best-effort reported requester-device label. The label is inferred from the User-Agent and may be absent, masked or spoofed; it is not identity proof and exact Android/iPhone models are not always exposed. The Signal settings screen links to **Connection history & blocked IPs**. It shows up to 100 recent requests with source IP, reported device, browser User-Agent, time and decision status. Separately, the paired AgentDroid handset reports its manufacturer, brand, model, device/product code, Android release/API level and app version to the Worker using the authenticated device token. That handset profile is shown in local history and approved-session status. AgentDroid does not collect a serial number, IMEI, MAC address or Android ID. The Blocked IPs tab lists owner-blocked addresses; each entry can be unblocked. Blocking an IP rejects its pending/approved sessions and prevents new requests from that IP. This is network-level filtering, not a person identity system; shared IPs, VPNs and carrier NAT can affect multiple users. An HTTP User-Agent is not identity proof. The owner must only accept when they intentionally initiated the matching connection.
 
 ## 6. Commands and safety boundaries
 
@@ -154,11 +154,11 @@ From bridge/cloudflare/:
 8. Copy the HTTPS Worker base URL.
 9. In AgentDroid > **Signal**, enter the Worker URL and SETUP_CODE.
 10. Generate or manually enter exactly 12 decimal digits for the control code.
-11. Tap **Pair and activate private URL**. The app generates a fresh 256-bit device token and stores both credentials encrypted with Android Keystore. D1 stores a keyed HMAC digest of the control code and a SHA-256 digest of the device token.
+11. Tap **Pair and activate private URL**. The app generates a fresh 256-bit device token and stores both credentials encrypted with Android Keystore. D1 stores a keyed HMAC digest of the control code and a SHA-256 digest of the device token. The authenticated app then publishes a limited handset profile (manufacturer/model, Android version and app version); it does not send a hardware-unique identifier.
 12. Copy the generated /secret=12_DIGITS/ URL and share it with ChatGPT.
 13. Keep AgentDroid open in the foreground while approving and running phone-side jobs.
 
-The D1 migration order is 0001_initial.sql, then 0002_connection_approval.sql. The Worker root is intentionally a generic 404.
+Apply all D1 migrations in order: 0001_initial.sql, 0002_connection_approval.sql, 0003_request_history_blocklist.sql and 0004_device_profile.sql. The Worker root is intentionally a generic 404.
 
 ## 9. Android polling and hosting limits
 
@@ -172,7 +172,7 @@ Cloudflare Browser Run runs in Cloudflare's hosted Chrome, independently from th
 - The 20-digit approval code is challenge-bound to one request ID and expires quickly.
 - The approved session token has 256 bits of randomness and is only accepted while its D1 record is approved and not expired.
 - Device polling and result upload require a separate 256-bit device token.
-- D1 stores credential digests, approval metadata, jobs and bounded result payloads—not plaintext control/device credentials.
+- D1 stores credential digests, approval metadata, jobs, bounded result payloads and a limited Android handset profile—not plaintext control/device credentials or hardware-unique IDs.
 - Worker responses include no-store and no-referrer headers. Avoid copying secret/session URLs into third-party pages.
 - The headless renderer must never receive credentials or sensitive browser context.
 - Do not mistake a challenge for proof of provider identity. Owner approval is the final authorization decision.

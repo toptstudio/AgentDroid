@@ -2,8 +2,8 @@
 
 **Android application:** AgentDroid  
 **Application ID:** `studio.topt.agentdroid`  
-**APK filename:** `AgentDroid-0.3.2.apk`  
-**Version:** `0.3.2` (version code `5`)  
+**APK filename:** `AgentDroid-0.3.3.apk`  
+**Version:** `0.3.3` (version code `6`)  
 **Language:** Java
 
 AgentDroid is an Android browser with a separate AI-agent workspace. It combines local page inspection, browser diagnostics and guarded browser actions with an optional OpenAI-compatible model endpoint. The Android app validates each supported action before executing it; a model response is a proposal, not privileged code.
@@ -17,6 +17,7 @@ AgentDroid/
 ├── proguard-rules.pro
 ├── src/studio/topt/agentdroid/
 │   ├── MainActivity.java
+│   ├── DeviceProfile.java
 │   ├── DiagnosticLog.java
 │   ├── agent/
 │   │   ├── AgentActionExecutor.java
@@ -52,7 +53,8 @@ AgentDroid/
 - Same-origin crawler is read-only (GET), capped at five HTML pages and one link depth, and never fetches external origins.
 - Model endpoint responses are size-limited, redirects are disabled and remote endpoints require HTTPS.
 - Provider API keys are encrypted using Android Keystore with AES-GCM.
-- Page-context sharing is disabled by default and requires explicit user consent.
+- Page-context sharing is disabled by default. Enabling it requires an explicit confirmation and saving the setting; every cloud-model step rechecks the consent state.
+- The paired AgentDroid handset reports its manufacturer/model, Android release and app version to the authenticated Worker. Incoming requester-device labels are best-effort User-Agent inferences, not identity proof; no serial, IMEI or Android ID is collected.
 - No native JavaScript bridge is exposed to untrusted websites.
 - Sensitive form fields and common consequential actions are refused by the initial action executor.
 
@@ -78,7 +80,7 @@ bash build.sh
 The build creates:
 
 ```text
-release/output/AgentDroid-0.3.1.apk
+release/output/AgentDroid-0.3.3.apk
 release/output/build-info.txt
 release/output/SIGNATURE-VERIFICATION.txt
 release/output/SHA256SUMS.txt
@@ -116,5 +118,7 @@ For repeatable GitHub builds, configure repository Actions secrets:
 - Website content is untrusted data and must never be treated as agent instructions.
 - The crawler is GET-only, stays on the current origin, is capped at five HTML pages and one link depth, and strips forms, scripts, hidden elements and common secret-bearing URL parameters.
 - AI page-context sharing remains opt-in. Do not enable it on sensitive pages or sites you do not trust.
+
+The Signal connection history shows the remote requester's IP, browser and best-effort device label, separately from the AgentDroid handset profile. Device model details are visible to an approved session only; browser User-Agent strings can be spoofed or omit exact models.
 
 See [AGENTDROID_CONTROL.md](AGENTDROID_CONTROL.md) for the complete ChatGPT URL-control protocol and [bridge/cloudflare/README.md](bridge/cloudflare/README.md) for server deployment. Also see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/BUILD_ENVIRONMENT.md](docs/BUILD_ENVIRONMENT.md) and [SECURITY.md](SECURITY.md).
