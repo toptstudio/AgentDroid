@@ -61,7 +61,7 @@ export ANDROID_SDK_ROOT="$HOME/Android/Sdk"
 export ANDROID_API_LEVEL=37
 export ANDROID_BUILD_TOOLS_VERSION=37.0.0
 export AIBROWSER_KEYSTORE_PASS='a-strong-private-password'
-./build.sh
+bash build.sh
 ```
 
 The build creates:
