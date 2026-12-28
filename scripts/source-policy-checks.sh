@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if grep -RIn --include='*.java' 'addJavascriptInterface' "$ROOT/src"; then
+    echo 'A native JavaScript interface must not be exposed to untrusted browser pages.' >&2
+    exit 1
+fi
+if grep -RIn --include='*.java' -E 'SslErrorHandler[^;]*;[^\n]*\.proceed\(' "$ROOT/src"; then
+    echo 'TLS certificate errors must never be bypassed.' >&2
+    exit 1
+fi
+if grep -RIn --include='*.java' 'setWebContentsDebuggingEnabled(true)' "$ROOT/src"; then
+    echo 'WebView debugging must remain disabled in production builds.' >&2
+    exit 1
+fi
+
+printf 'Source policy checks passed.\n'
