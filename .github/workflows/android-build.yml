@@ -29,6 +29,9 @@ jobs:
     steps:
       - name: Check out AgentDroid source
         uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
