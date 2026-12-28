@@ -16,11 +16,11 @@ AgentDroid uses a small shell build pipeline with the installed Android SDK. It 
 ## Requirements
 
 - JDK 17 or newer.
-- Android SDK Platform 37.
-- Android SDK Build Tools 37.0.0.
+- Android SDK Platform 36.
+- Android SDK Build Tools 36.0.0.
 - `zip`, `unzip`, `curl`, `sha256sum`.
 
-The script reads `ANDROID_SDK_ROOT` (or `ANDROID_HOME`), `ANDROID_API_LEVEL` and `ANDROID_BUILD_TOOLS_VERSION`. The defaults target API 37 and Build Tools 37.0.0.
+The script reads `ANDROID_SDK_ROOT` (or `ANDROID_HOME`), `ANDROID_API_LEVEL` and `ANDROID_BUILD_TOOLS_VERSION`. The defaults target API 36 and Build Tools 36.0.0.
 
 ## R8
 
@@ -38,4 +38,4 @@ For GitHub Actions, provide the persistent key using the repository secrets `AIB
 
 ## Outputs
 
-The release output directory contains the signed APK, build metadata, signature verification, SHA-256 checksum and private diagnostic reports. CI uploads them as an Actions artifact with limited retention. The public source repository does not contain a private signing key.
+The build output directory contains the signed APK, build metadata, signature verification, SHA-256 checksum and private diagnostic reports. CI uploads them as a time-limited GitHub Actions artifact for testing. The Android Build workflow does not create a GitHub Release.

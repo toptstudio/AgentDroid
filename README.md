@@ -50,16 +50,16 @@ This is an early foundation, not a fully autonomous or production-hardened brows
 ## Build requirements
 
 - JDK 17 or newer.
-- Android SDK Platform 37.
-- Android SDK Build Tools 37.0.0.
+- Android SDK Platform 36.
+- Android SDK Build Tools 36.0.0.
 - `zip`, `unzip`, `curl` and standard shell tools.
 
 Set the Android SDK path and run:
 
 ```bash
 export ANDROID_SDK_ROOT="$HOME/Android/Sdk"
-export ANDROID_API_LEVEL=37
-export ANDROID_BUILD_TOOLS_VERSION=37.0.0
+export ANDROID_API_LEVEL=36
+export ANDROID_BUILD_TOOLS_VERSION=36.0.0
 export AIBROWSER_KEYSTORE_PASS='a-strong-private-password'
 bash build.sh
 ```
@@ -77,9 +77,15 @@ release/output/reports/removed-code.txt
 
 R8 8.1.56 is loaded from `toolchain/r8.jar` when supplied. Otherwise the build downloads the pinned R8 artifact from Google's Maven repository. A locally supplied jar takes precedence. R8 performs shrinking, optimization, obfuscation and DEX generation.
 
+## GitHub Actions testing
+
+Pushes and pull requests to `main` run the Android build, source-policy checks, CodeQL security-extended analysis, APK metadata and ZIP-integrity checks, and APK signature verification. Successful CI builds are uploaded as time-limited GitHub Actions artifacts for testing. This workflow does **not** create a GitHub Release or publish release assets.
+
+Without a persistent signing key configured, CI creates a temporary signing identity. These APK artifacts are suitable for build verification and testing, but successive temporary-key builds cannot be assumed to update one another.
+
 ## Signing
 
-AgentDroid uses a separate PKCS#12 signing identity at `signing/agentdroid-release.keystore`. The keystore is created on the first build and is excluded by `.gitignore`.
+AgentDroid uses a separate PKCS#12 signing identity at `signing/agentdroid-release.keystore`. The keystore is created on the first local build and is excluded by `.gitignore`.
 
 **Back up this keystore and its password securely.** Every future update must use the same signing identity; a different key cannot update an already-installed APK.
 
@@ -88,8 +94,6 @@ For repeatable GitHub builds, configure repository Actions secrets:
 - `AIBROWSER_SIGNING_KEYSTORE_BASE64`: Base64-encoded PKCS#12 keystore.
 - `AIBROWSER_KEYSTORE_PASS`: keystore password.
 - `KEYSTORE_ALIAS`: alias (defaults to `agentdroid`).
-
-Without those secrets the workflow creates a temporary key for that CI run. Such APKs are suitable for build verification/testing, but successive temporary-key builds are not installable as updates over one another.
 
 ## Security and privacy
 
