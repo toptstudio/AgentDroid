@@ -314,7 +314,13 @@ export default {
         "INSERT INTO bridge_config (id, control_hash, device_hash, created_at, last_seen) VALUES (1, ?, ?, ?, NULL) " +
         "ON CONFLICT(id) DO UPDATE SET control_hash = excluded.control_hash, device_hash = excluded.device_hash, created_at = excluded.created_at, last_seen = NULL"
       ).bind(await hmac(env, "control:" + controlCode), await sha256(deviceToken), now).run();
-      return json({ paired: true, control_digits: 12, device_token_saved: true, pending_approvals_revoked: true });
+      await env.DB.prepare(
+        "UPDATE approval_requests SET status = 'expired', decision_at = ? WHERE status IN ('pending', 'approved')"
+      ).bind(now).run();
+      await env.DB.prepare(
+        "UPDATE jobs SET status = 'failed', error_text = 'Device was re-paired; previous session was revoked.', updated_at = ? WHERE status IN ('queued', 'running')"
+      ).bind(now).run();
+      return json({ paired: true, control_digits: 12, device_token_saved: true, previous_sessions_revoked: true });
     }
 
     if (path === "/api/device/approvals" && request.method === "GET") {
