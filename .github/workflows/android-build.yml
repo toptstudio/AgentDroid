@@ -12,7 +12,7 @@ permissions:
   security-events: write
 
 concurrency:
-  group: agentdroid-android-\${{ github.ref }}
+  group: agentdroid-android-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -52,19 +52,30 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Locate Android SDK tools
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          [[ -d "$SDK_ROOT/cmdline-tools" ]] || { echo "Android SDK command-line tools not found in $SDK_ROOT" >&2; exit 1; }
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -n 1)"
+          [[ -x "$SDKMANAGER" ]] || { echo "sdkmanager executable not found" >&2; exit 1; }
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
 
       - name: Install Android SDK Platform 37 and Build Tools 37.0.0
         shell: bash
         run: |
           set -Eeuo pipefail
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager \
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" \
             "platform-tools" \
-            "platforms;android-\${ANDROID_API_LEVEL}" \
-            "build-tools;\${ANDROID_BUILD_TOOLS_VERSION}"
-
+            "platforms;android-$ANDROID_API_LEVEL" \
+            "build-tools;$ANDROID_BUILD_TOOLS_VERSION"
       - name: Initialize CodeQL security-extended analysis
         uses: github/codeql-action/init@v4
         with:
@@ -83,9 +94,9 @@ jobs:
       - name: Prepare persistent or temporary signing identity
         shell: bash
         env:
-          SIGNING_KEYSTORE_BASE64: \${{ secrets.AIBROWSER_SIGNING_KEYSTORE_BASE64 }}
-          SIGNING_PASSWORD: \${{ secrets.AIBROWSER_KEYSTORE_PASS }}
-          SIGNING_ALIAS: \${{ secrets.KEYSTORE_ALIAS }}
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.AIBROWSER_SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_PASSWORD: ${{ secrets.AIBROWSER_KEYSTORE_PASS }}
+          SIGNING_ALIAS: ${{ secrets.KEYSTORE_ALIAS }}
         run: |
           set -Eeuo pipefail
           mkdir -p signing
@@ -120,15 +131,15 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          APK="release/output/AgentDroid-\${APP_VERSION_NAME}.apk"
+          APK="release/output/AgentDroid-${APP_VERSION_NAME}.apk"
           test -s "$APK"
-          AAPT2="\${ANDROID_HOME}/build-tools/\${ANDROID_BUILD_TOOLS_VERSION}/aapt2"
-          APKSIGNER="\${ANDROID_HOME}/build-tools/\${ANDROID_BUILD_TOOLS_VERSION}/apksigner"
+          AAPT2="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS_VERSION}/aapt2"
+          APKSIGNER="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS_VERSION}/apksigner"
           BADGING="$("$AAPT2" dump badging "$APK")"
           grep -Fq "package: name='studio.topt.agentdroid'" <<< "$BADGING"
-          grep -Fq "versionCode='\${APP_VERSION_CODE}' versionName='\${APP_VERSION_NAME}'" <<< "$BADGING"
+          grep -Fq "versionCode='${APP_VERSION_CODE}' versionName='${APP_VERSION_NAME}'" <<< "$BADGING"
           grep -Eq "(minSdkVersion|sdkVersion):'23'" <<< "$BADGING"
-          grep -Fq "targetSdkVersion:'\${ANDROID_API_LEVEL}'" <<< "$BADGING"
+          grep -Fq "targetSdkVersion:'${ANDROID_API_LEVEL}'" <<< "$BADGING"
           unzip -Z1 "$APK" | grep -Eq '^classes[0-9]*[.]dex$'
           unzip -t "$APK" >/dev/null
           "$APKSIGNER" verify --verbose --print-certs "$APK"
@@ -136,7 +147,7 @@ jobs:
       - name: Upload APK and private diagnostic reports
         uses: actions/upload-artifact@v4
         with:
-          name: AgentDroid-\${{ github.sha }}
+          name: AgentDroid-${{ github.sha }}
           path: |
             release/output/AgentDroid-*.apk
             release/output/build-info.txt
