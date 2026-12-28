@@ -291,3 +291,151 @@ public final class MainActivity extends Activity {
         return pane;
     }
 
+    private void configureBrowser() {
+        WebSettings settings = browser.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(false);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setAllowFileAccessFromFileURLs(false);
+        settings.setAllowUniversalAccessFromFileURLs(false);
+        settings.setSupportMultipleWindows(false);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setLoadsImagesAutomatically(true);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setDefaultTextEncodingName("UTF-8");
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) settings.setSafeBrowsingEnabled(true);
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(browser, false);
+        WebView.setWebContentsDebuggingEnabled(false);
+
+        browser.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                String scheme = uri.getScheme();
+                return !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme));
+            }
+
+            @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return url == null || !(url.matches("(?i)^https?://.*"));
+            }
+
+            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                currentUrl = url;
+                pageStatus.setText("Loading  ·  " + shortUrl(url));
+                pageProgress.setVisibility(View.VISIBLE);
+                pageProgress.setProgress(8);
+            }
+
+            @Override public void onPageFinished(WebView view, String url) {
+                currentUrl = url;
+                if (!addressInput.hasFocus()) addressInput.setText(url);
+                pageStatus.setText("Ready  ·  " + shortUrl(url));
+                pageProgress.setProgress(100);
+                pageProgress.setVisibility(View.INVISIBLE);
+                PageInspector.inspect(browser, new PageInspector.Callback() {
+                    @Override public void onResult(JSONObject page) {
+                        pageStatus.setText(page.optString("title", "Page ready") + "  ·  " + shortUrl(page.optString("url", currentUrl)));
+                    }
+                    @Override public void onError(String message) { }
+                });
+            }
+
+            @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request == null || request.isForMainFrame()) {
+                    String message = error == null ? "Page load failed" : error.getDescription().toString();
+                    diagnosticLog.add("error", message);
+                    pageStatus.setText("Load error  ·  " + message);
+                }
+            }
+
+            @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse response) {
+                if (response != null && request != null && response.getStatusCode() >= 400) {
+                    diagnosticLog.add("http", response.getStatusCode() + " " + request.getUrl());
+                }
+            }
+
+            @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, android.net.http.SslError error) {
+                diagnosticLog.add("security", "TLS certificate error; navigation was blocked.");
+                handler.cancel();
+            }
+        });
+
+        browser.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onConsoleMessage(ConsoleMessage message) {
+                if (message != null && message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                    diagnosticLog.add("javascript", message.message() + "  (line " + message.lineNumber() + ")");
+                }
+                return true;
+            }
+
+            @Override public void onProgressChanged(WebView view, int newProgress) {
+                pageProgress.setProgress(newProgress);
+                if (newProgress >= 100) pageProgress.setVisibility(View.INVISIBLE);
+            }
+
+            @Override public void onPermissionRequest(android.webkit.PermissionRequest request) {
+                request.deny();
+                diagnosticLog.add("permission", "Website device permission request was denied by default.");
+            }
+        });
+    }
+
+    private void loadAddress() {
+        String entered = addressInput.getText().toString().trim();
+        if (entered.isEmpty()) return;
+        String target = entered.matches("(?i)^https?://.*") ? entered :
+                (entered.matches("(?i)^[a-z0-9.-]+\\.[a-z]{2,}(:[0-9]+)?(/.*)?$") ? "https://" + entered :
+                        "https://www.google.com/search?q=" + Uri.encode(entered));
+        navigate(target);
+        hideKeyboard(addressInput);
+        addressInput.clearFocus();
+    }
+
+    private void navigate(String url) {
+        String safe = AgentActionExecutor.safeWebUrl(url);
+        if (safe == null) {
+            appendOutput("Navigation blocked: enter a valid HTTP or HTTPS address.");
+            return;
+        }
+        currentUrl = safe;
+        addressInput.setText(safe);
+        browser.loadUrl(safe);
+    }
+
+    private void inspectCurrentPage(final boolean showOutput) {
+        if (browser == null) return;
+        setStatus("INSPECTING PAGE…");
+        PageInspector.inspect(browser, new PageInspector.Callback() {
+            @Override public void onResult(JSONObject page) {
+                setStatus("LOCAL INSPECTOR  ·  READY");
+                if (showOutput) {
+                    appendOutput("LIVE PAGE SNAPSHOT\nTitle: " + page.optString("title") + "\nURL: " + page.optString("url") +
+                            "\nHTML captured: " + page.optString("html").length() + " characters\nVisible text: " + page.optString("text").length() + " characters" +
+                            "\nAccessible CSS captured: " + page.optString("cssRules").length() + " characters" +
+                            "\nJavaScript errors: " + countEventType("JAVASCRIPT") + "\nNetwork/HTTP errors: " + countEventType("HTTP"));
+                }
+            }
+            @Override public void onError(String message) {
+                setStatus("INSPECTOR ERROR");
+                appendOutput(message);
+            }
+        });
+    }
+
+    private void runLocalAudit() {
+        if (agentRunning) return;
+        setStatus("RUNNING ON DEVICE…");
+        PageInspector.inspect(browser, new PageInspector.Callback() {
+            @Override public void onResult(JSONObject page) {
+                setStatus("LOCAL AUDIT  ·  COMPLETE");
+                appendOutput(PageInspector.audit(page, diagnosticLog.snapshot()));
+            }
+            @Override public void onError(String message) {
+                setStatus("LOCAL AUDIT ERROR");
+                appendOutput(message);
+            }
+        });
+    }
+
