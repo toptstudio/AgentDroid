@@ -803,12 +803,12 @@ public final class MainActivity extends Activity {
             String approvalId = request.optString("approval_id", "");
             if (approvalId.isEmpty() || shownApprovalRequests.contains(approvalId)) continue;
             shownApprovalRequests.add(approvalId);
-            showApprovalDialog(approvalId, request.optLong("expires_at", 0L));
+            showApprovalDialog(approvalId, request.optLong("expires_at", 0L), request.optString("requester_ip", "Unavailable"), request.optString("requester_agent", "Unknown browser"));
             return;
         }
     }
 
-    private void showApprovalDialog(final String approvalId, long expiresAt) {
+    private void showApprovalDialog(final String approvalId, long expiresAt, String requesterIp, String requesterAgent) {
         if (isFinishing() || isDestroyed() || approvalDialogShowing) return;
         approvalDialogShowing = true;
         LinearLayout content = new LinearLayout(this);
@@ -820,6 +820,13 @@ public final class MainActivity extends Activity {
         explanation.setTextColor(colorTextPrimary());
         explanation.setTextSize(13);
         content.addView(explanation);
+
+        TextView requester = new TextView(this);
+        requester.setText("SOURCE IP: " + requesterIp + "\\nBROWSER: " + requesterAgent);
+        requester.setTextColor(colorTextSecondary());
+        requester.setTextSize(11);
+        requester.setPadding(0, dp(8), 0, dp(5));
+        content.addView(requester);
 
         TextView expiry = new TextView(this);
         expiry.setText("This request expires at " + (expiresAt > 0 ? new java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date(expiresAt)) : "soon") + ". Approval grants one session for 12 hours.");
