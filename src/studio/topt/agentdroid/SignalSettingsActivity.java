@@ -74,21 +74,17 @@ public final class SignalSettingsActivity extends Activity {
         RadioGroup modes = new RadioGroup(this);
         modes.setOrientation(RadioGroup.HORIZONTAL);
         twelveDigits = new RadioButton(this);
+        twelveDigits.setId(View.generateViewId());
         twelveDigits.setText("12 digits");
         twelveDigits.setTextColor(0xff182235);
         twentyDigits = new RadioButton(this);
+        twentyDigits.setId(View.generateViewId());
         twentyDigits.setText("20 digits · stronger");
         twentyDigits.setTextColor(0xff182235);
         modes.addView(twelveDigits);
         modes.addView(twentyDigits);
-        modes.check(twelveDigits.getId() == View.NO_ID ? View.generateViewId() : twelveDigits.getId());
+        modes.check(twelveDigits.getId());
         root.addView(modes);
-        twelveDigits.setChecked(true);
-        modes.setOnCheckedChangeListener((group, checkedId) -> {
-            int length = checkedId == twentyDigits.getId() ? 20 : 12;
-            String existing = controlCode.getText().toString().trim();
-            if (!existing.isEmpty() && existing.length() != length) controlCode.setText("");
-        });
 
         root.addView(label("Control code (generate or enter manually)"));
         controlCode = field("Exactly 12 or 20 digits", InputType.TYPE_CLASS_NUMBER);
