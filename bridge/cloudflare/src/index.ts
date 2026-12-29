@@ -1,3 +1,5 @@
+import puppeteer from "@cloudflare/puppeteer";
+
 interface Env {
   DB: any;
   BROWSER: { quickAction(action: "content" | "markdown", options: Record<string, unknown>): Promise<Response> };
@@ -21,6 +23,9 @@ const HEADLESS_COMMANDS: Record<string, "content" | "markdown"> = {
 const MAX_RESULT_BYTES = 250_000;
 const APPROVAL_TTL_MS = 5 * 60 * 1000;
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const HEADLESS_IDLE_MS = 15 * 60 * 1000;
+const HEADLESS_LOCK_MS = 90 * 1000;
+const HEADLESS_SESSION_COMMANDS = new Set(["headless_open", "headless_snapshot", "headless_click"]);
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
@@ -291,6 +296,241 @@ async function createPhoneJob(env: Env, approvalId: string, command: string, req
   ).bind(requestId, approvalId).first();
 }
 
+function decodeBase64UrlUtf8(value: string, maxBytes = 160): string | null {
+  if (!value || value.length > 512) return null;
+  let base64 = "";
+  for (let i = 0; i < value.length; i++) {
+    const ch = value.charAt(i);
+    if ((ch >= "A" && ch <= "Z") || (ch >= "a" && ch <= "z")
+      || (ch >= "0" && ch <= "9")) {
+      base64 += ch;
+    } else if (ch === "-") {
+      base64 += "+";
+    } else if (ch === "_") {
+      base64 += "/";
+    } else {
+      return null;
+    }
+  }
+  if (base64.length % 4 === 1) return null;
+  while (base64.length % 4 !== 0) base64 += "=";
+  try {
+    const binary = atob(base64);
+    if (binary.length === 0 || binary.length > maxBytes) return null;
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes).trim();
+    if (!decoded || decoded.length > maxBytes) return null;
+    for (let i = 0; i < decoded.length; i++) {
+      if (decoded.charCodeAt(i) < 32 || decoded.charCodeAt(i) === 127) return null;
+    }
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+function hasBlockedButtonIntent(label: string): boolean {
+  const blocked = new Set([
+    "pay", "purchase", "buy", "order", "delete", "remove", "send", "submit",
+    "transfer", "checkout", "publish", "post", "unsubscribe", "revoke",
+    "authorize", "approve", "accept", "reject", "confirm", "payment",
+    "withdraw", "upgrade", "subscribe", "sign", "logout", "disconnect"
+  ]);
+  let token = "";
+  const normalized = label.toLowerCase();
+  for (let i = 0; i <= normalized.length; i++) {
+    const ch = i === normalized.length ? " " : normalized.charAt(i);
+    const isWord = (ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9");
+    if (isWord) {
+      token += ch;
+    } else if (token) {
+      if (blocked.has(token)) return true;
+      token = "";
+    }
+  }
+  return false;
+}
+
+async function acquireHeadlessLock(env: Env, approvalId: string): Promise<any | null> {
+  const now = Date.now();
+  await env.DB.prepare(
+    "INSERT OR IGNORE INTO headless_browser_sessions " +
+    "(approval_id, browser_session_id, current_url, last_used_at, expires_at, lock_until) " +
+    "VALUES (?, NULL, '', ?, ?, 0)"
+  ).bind(approvalId, now, now + HEADLESS_IDLE_MS).run();
+  return env.DB.prepare(
+    "UPDATE headless_browser_sessions SET lock_until = ?, last_used_at = ? " +
+    "WHERE approval_id = ? AND lock_until <= ? " +
+    "RETURNING browser_session_id, current_url"
+  ).bind(now + HEADLESS_LOCK_MS, now, approvalId, now).first();
+}
+
+async function releaseHeadlessLock(
+  env: Env,
+  approvalId: string,
+  browserSessionId: string | null,
+  currentUrl: string
+): Promise<void> {
+  const now = Date.now();
+  await env.DB.prepare(
+    "UPDATE headless_browser_sessions SET browser_session_id = ?, current_url = ?, " +
+    "last_used_at = ?, expires_at = ?, lock_until = 0 WHERE approval_id = ?"
+  ).bind(browserSessionId, currentUrl.slice(0, 2048), now, now + HEADLESS_IDLE_MS, approvalId).run();
+}
+
+async function openHeadlessBrowser(env: Env, storedSessionId: string | null): Promise<any> {
+  if (storedSessionId) {
+    try {
+      return await puppeteer.connect(env.BROWSER as any, storedSessionId);
+    } catch {
+      // Browser Run may have closed an idle session. Start a fresh isolated session.
+    }
+  }
+  return puppeteer.launch(env.BROWSER as any, { keep_alive: HEADLESS_IDLE_MS });
+}
+
+async function attachPublicRequestGuard(page: any): Promise<void> {
+  page.on("request", (request: any) => {
+    const destination = safePublicUrl(request.url());
+    const operation = destination ? request.continue() : request.abort();
+    void operation.catch(() => undefined);
+  });
+  await page.setRequestInterception(true);
+  page.setDefaultNavigationTimeout(25_000);
+  page.setDefaultTimeout(12_000);
+}
+
+async function readHeadlessState(page: any): Promise<any> {
+  const encoded = await page.evaluate(() => JSON.stringify({
+    title: document.title || "",
+    url: location.href,
+    text: (document.body?.innerText || "").slice(0, 12_000),
+    buttons: Array.from(document.querySelectorAll("button, [role='button'], input[type='button'], input[type='submit']"))
+      .slice(0, 80)
+      .map((element: any) => {
+        const style = window.getComputedStyle(element);
+        const rect = element.getBoundingClientRect();
+        return {
+          label: String(element.getAttribute("aria-label") || element.innerText
+            || element.textContent || element.value || element.getAttribute("title") || "")
+            .split(/\\s+/).filter(Boolean).join(" ").slice(0, 160),
+          disabled: Boolean(element.disabled) || element.getAttribute("aria-disabled") === "true",
+          visible: Boolean(rect.width && rect.height) && style.display !== "none"
+            && style.visibility !== "hidden" && Number(style.opacity || "1") > 0,
+          in_form: Boolean(element.closest("form")),
+          type: String(element.getAttribute("type") || "").toLowerCase(),
+          tag: String(element.tagName || "").toLowerCase()
+        };
+      })
+  }));
+  return JSON.parse(String(encoded || "{}"));
+}
+
+async function runHeadlessSession(
+  env: Env,
+  approvalId: string,
+  job: any,
+  command: string,
+  target: URL | null,
+  buttonLabel: string | null
+): Promise<void> {
+  let browser: any = null;
+  let browserSessionId: string | null = null;
+  let currentUrl = "";
+  try {
+    const lock = await acquireHeadlessLock(env, approvalId);
+    if (!lock) throw new Error("A headless browser action is already running for this approved connection. Retry with a new request ID.");
+    browserSessionId = lock.browser_session_id ? String(lock.browser_session_id) : null;
+    try {
+      browser = await openHeadlessBrowser(env, browserSessionId);
+      browserSessionId = String(browser.sessionId());
+      const pages = await browser.pages();
+      const page = pages.length ? pages[0] : await browser.newPage();
+      await attachPublicRequestGuard(page);
+
+      if (command === "headless_open") {
+        if (!target) throw new Error("headless_open requires a valid public HTTP or HTTPS URL.");
+        await page.goto(target.toString(), { waitUntil: "domcontentloaded", timeout: 25_000 });
+      } else if (command === "headless_snapshot") {
+        if (!browserSessionId || page.url() === "about:blank") {
+          throw new Error("No headless page is open. Call headless_open with a public URL first.");
+        }
+      } else if (command === "headless_click") {
+        if (!buttonLabel) throw new Error("Provide button_b64 as Base64URL-encoded UTF-8 button text.");
+        if (!browserSessionId || page.url() === "about:blank") {
+          throw new Error("No headless page is open. Call headless_open with a public URL first.");
+        }
+        const elements = await page.$("button, [role='button'], input[type='button'], input[type='submit']");
+        const matches: Array<{ element: any; meta: any }> = [];
+        for (const element of elements) {
+          const raw = await element.evaluate((node: any) => JSON.stringify({
+            label: String(node.getAttribute("aria-label") || node.innerText
+              || node.textContent || node.value || node.getAttribute("title") || "")
+              .split(/\\s+/).filter(Boolean).join(" ").slice(0, 160),
+            disabled: Boolean(node.disabled) || node.getAttribute("aria-disabled") === "true",
+            visible: (() => {
+              const style = window.getComputedStyle(node);
+              const rect = node.getBoundingClientRect();
+              return Boolean(rect.width && rect.height) && style.display !== "none"
+                && style.visibility !== "hidden" && Number(style.opacity || "1") > 0;
+            })(),
+            in_form: Boolean(node.closest("form")),
+            type: String(node.getAttribute("type") || "").toLowerCase()
+          }));
+          let meta: any = null;
+          try { meta = JSON.parse(String(raw || "{}")); } catch { meta = null; }
+          if (meta && meta.label === buttonLabel && meta.visible) matches.push({ element, meta });
+        }
+        if (matches.length === 0) throw new Error("No visible button has that exact label. Run headless_snapshot and use one of its button labels.");
+        if (matches.length > 1) throw new Error("More than one visible button has that label. Use a more specific button name or CSS selector in a later version.");
+        const match = matches[0];
+        if (match.meta.disabled) throw new Error("That button is disabled.");
+        if (match.meta.in_form || match.meta.type === "submit" || match.meta.type === "image" || match.meta.type === "reset") {
+          throw new Error("Form and submission buttons cannot be clicked by the headless agent.");
+        }
+        if (hasBlockedButtonIntent(buttonLabel)) {
+          throw new Error("That button label suggests a consequential action and requires the owner to use the website directly.");
+        }
+        const navigation = page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 8_000 }).catch(() => null);
+        await match.element.click({ timeout: 8_000 });
+        await Promise.race([navigation, new Promise((resolve) => setTimeout(resolve, 900))]);
+      }
+
+      currentUrl = page.url();
+      const snapshot = await readHeadlessState(page);
+      const result = {
+        mode: "cloud-headless-browser-session",
+        command,
+        action: command === "headless_click" ? "button_clicked" : command === "headless_open" ? "page_opened" : "snapshot",
+        url: currentUrl,
+        title: String(snapshot.title || "").slice(0, 300),
+        text: clipUtf8(String(snapshot.text || ""), 12_000),
+        buttons: Array.isArray(snapshot.buttons) ? snapshot.buttons.slice(0, 80) : [],
+        button_clicked: command === "headless_click" ? buttonLabel : null,
+        session_idle_expires_in_seconds: Math.floor(HEADLESS_IDLE_MS / 1000)
+      };
+      const bytes = new TextEncoder().encode(JSON.stringify(result)).length;
+      if (bytes > MAX_RESULT_BYTES) throw new Error("Headless browser result exceeds the bridge storage limit.");
+      await env.DB.prepare(
+        "UPDATE jobs SET status = 'completed', result_json = ?, error_text = NULL, updated_at = ? " +
+        "WHERE job_id = ? AND status = 'running'"
+      ).bind(JSON.stringify(result), Date.now(), job.job_id).run();
+    } finally {
+      if (browser) {
+        try { browserSessionId = String(browser.sessionId()); } catch { }
+        try { await browser.disconnect(); } catch { }
+      }
+      await releaseHeadlessLock(env, approvalId, browserSessionId, currentUrl);
+    }
+  } catch (error) {
+    await env.DB.prepare(
+      "UPDATE jobs SET status = 'failed', error_text = ?, updated_at = ? " +
+      "WHERE job_id = ? AND status = 'running'"
+    ).bind(String(error).slice(0, 1000), Date.now(), job.job_id).run();
+  }
+}
+
 async function runHeadless(env: Env, job: any, action: "content" | "markdown", target: URL): Promise<void> {
   try {
     const response = await env.BROWSER.quickAction(action, {
@@ -366,6 +606,7 @@ export default {
       await env.DB.prepare(
         "UPDATE jobs SET status = 'failed', error_text = 'Device was re-paired; previous session was revoked.', updated_at = ? WHERE status IN ('queued', 'running')"
       ).bind(now).run();
+      await env.DB.prepare("DELETE FROM headless_browser_sessions").run();
       return json({ paired: true, control_digits: 12, device_token_saved: true, previous_sessions_revoked: true });
     }
 
@@ -552,7 +793,8 @@ export default {
           device_profile: storedDeviceProfile(config?.device_info_json)
         },
         session_expires_at: new Date(Number(session.row.session_expires_at)).toISOString(),
-        available: ["crawl", "inspect", "audit", "diagnostics", "logs", "html", "headless_html", "headless_markdown"]
+        available: ["crawl", "inspect", "audit", "diagnostics", "logs", "html", "headless_html", "headless_markdown",
+          "headless_open", "headless_snapshot", "headless_click"]
       });
     }
 
@@ -583,6 +825,34 @@ export default {
     if (PHONE_COMMANDS.has(command)) {
       const job = await createPhoneJob(env, approvalId, command, requestId);
       return json({ accepted: true, command, job_id: job.job_id, status: job.status }, 202);
+    }
+
+    if (HEADLESS_SESSION_COMMANDS.has(command)) {
+      const existing = await env.DB.prepare(
+        "SELECT * FROM jobs WHERE request_id = ? AND approval_id = ?"
+      ).bind(requestId, approvalId).first();
+      if (existing) return json({ accepted: true, command, job_id: existing.job_id, status: existing.status, duplicate: true }, 202);
+
+      const target = command === "headless_open" ? safePublicUrl(url.searchParams.get("url") || "") : null;
+      if (command === "headless_open" && !target) {
+        return json({ error: "Provide a valid public HTTP or HTTPS URL. Private hosts, credentials and custom ports are not allowed." }, 400);
+      }
+      const buttonLabel = command === "headless_click"
+        ? decodeBase64UrlUtf8(url.searchParams.get("button_b64") || "")
+        : null;
+      if (command === "headless_click" && !buttonLabel) {
+        return json({ error: "Provide button_b64 containing Base64URL-encoded UTF-8 button text (maximum 160 bytes)." }, 400);
+      }
+
+      const job = await createPhoneJob(env, approvalId, command, requestId);
+      await env.DB.prepare(
+        "UPDATE jobs SET status = 'running', payload_json = ? WHERE job_id = ?"
+      ).bind(JSON.stringify({ url: target?.toString() || null, button_b64: url.searchParams.get("button_b64") || null }), job.job_id).run();
+      await runHeadlessSession(env, approvalId, job, command, target, buttonLabel);
+      const completed = await env.DB.prepare(
+        "SELECT status FROM jobs WHERE job_id = ? AND approval_id = ?"
+      ).bind(job.job_id, approvalId).first();
+      return json({ accepted: true, command, job_id: job.job_id, status: completed?.status || "running" }, 202);
     }
 
     const browserAction = HEADLESS_COMMANDS[command];
