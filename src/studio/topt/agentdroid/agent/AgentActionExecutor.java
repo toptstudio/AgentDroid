@@ -138,6 +138,18 @@ public final class AgentActionExecutor {
                 || value.regionMatches(true, 0, "https://", 0, 8));
     }
 
+    public static boolean looksLikeWebAddress(String value) {
+        if (value == null || value.isEmpty() || value.length() > 2048) return false;
+        String candidate = value.regionMatches(true, 0, "www.", 0, 4)
+                ? "https://" + value : "https://" + value;
+        for (int i = 0; i < candidate.length(); i++) {
+            if (Character.isISOControl(candidate.charAt(i)) || Character.isWhitespace(candidate.charAt(i))) return false;
+        }
+        Uri uri = Uri.parse(candidate);
+        return isDnsHostname(uri.getHost()) && uri.getUserInfo() == null
+                && uri.getPort() >= -1 && uri.getPort() <= 65535;
+    }
+
     private static boolean isDnsHostname(String host) {
         if (host == null || host.length() < 4 || host.length() > 253 || host.indexOf('.') < 1) return false;
         int labelStart = 0;
