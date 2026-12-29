@@ -20,7 +20,7 @@ import okhttp3.ResponseBody;
 
 public final class SignalBridgeClient {
     private static final int MAX_RESPONSE_BYTES = 300000;
-    private static final MediaType JSON_TYPE = MediaType.parse("application/json; charset=utf-8");
+    private static final MediaType JSON_TYPE = MediaType.get("application/json; charset=utf-8");
     private static final OkHttpClient HTTP = new OkHttpClient.Builder()
             .protocols(Arrays.asList(Protocol.HTTP_2, Protocol.HTTP_1_1))
             .connectTimeout(8, TimeUnit.SECONDS)
@@ -125,7 +125,7 @@ public final class SignalBridgeClient {
     private static JSONObject request(String method, String url, String deviceToken,
                                       String setupCode, JSONObject body) throws Exception {
         byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
-        RequestBody requestBody = RequestBody.create(JSON_TYPE, payload);
+        RequestBody requestBody = RequestBody.create(payload, JSON_TYPE);
         Request.Builder builder = requestBuilder(url, deviceToken, setupCode);
         builder.method(method, requestBody);
         try (Response response = HTTP.newCall(builder.build()).execute()) {
