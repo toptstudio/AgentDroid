@@ -305,7 +305,7 @@ async function createPhoneJob(env: Env, approvalId: string, command: string, req
 }
 
 function decodeBase64UrlUtf8(value: string, maxBytes = 160): string | null {
-  if (!value || value.length > 512) return null;
+  if (!value || value.length > Math.ceil(maxBytes * 4 / 3) + 8) return null;
   let base64 = "";
   for (let i = 0; i < value.length; i++) {
     const ch = value.charAt(i);
@@ -336,6 +336,13 @@ function decodeBase64UrlUtf8(value: string, maxBytes = 160): string | null {
   } catch {
     return null;
   }
+}
+
+function decodeHeadlessUrl(searchParams: URLSearchParams): URL | null {
+  const encoded = searchParams.get("url_b64") || "";
+  const decoded = decodeBase64UrlUtf8(encoded, 2048);
+  if (!decoded) return null;
+  return safePublicUrl(decoded);
 }
 
 function hasBlockedButtonIntent(label: string): boolean {
@@ -387,7 +394,25 @@ async function releaseHeadlessLock(
   ).bind(browserSessionId, currentUrl.slice(0, 2048), now, now + HEADLESS_IDLE_MS, approvalId).run();
 }
 
-async function openHeadlessBrowser(env: Env, storedSessionId: string | null): Promise<any> {
+async function openHeadlessBrowser(
+  env: Env,
+  storedSessionId: string | null,
+  storedUrl: string,
+  target: URL | null
+): Promise<any> {
+  if (storedSessionId && target) {
+    let storedHost = "";
+    try { storedHost = new URL(storedUrl).hostname.toLowerCase(); } catch { }
+    if (storedHost && storedHost !== target.hostname.toLowerCase()) {
+      try {
+        const previous = await puppeteer.connect(env.BROWSER as any, storedSessionId);
+        await previous.close();
+      } catch {
+        // The old session may already have expired.
+      }
+      storedSessionId = null;
+    }
+  }
   if (storedSessionId) {
     try {
       return await puppeteer.connect(env.BROWSER as any, storedSessionId);
@@ -395,7 +420,14 @@ async function openHeadlessBrowser(env: Env, storedSessionId: string | null): Pr
       // Browser Run may have closed an idle session. Start a fresh isolated session.
     }
   }
-  return puppeteer.launch(env.BROWSER as any, { keep_alive: HEADLESS_IDLE_MS });
+  const guardrails = target ? {
+    allowedDomains: [target.hostname.toLowerCase(), "*." + target.hostname.toLowerCase()],
+    allowedDomainSets: ["common-cdns"]
+  } : undefined;
+  return puppeteer.launch(env.BROWSER as any, {
+    keep_alive: HEADLESS_IDLE_MS,
+    ...(guardrails ? { guardrails } : {})
+  });
 }
 
 async function attachPublicRequestGuard(page: any): Promise<void> {
@@ -475,7 +507,8 @@ async function runHeadlessSession(
     if (!lock) throw new Error("A headless browser action is already running for this approved connection. Retry with a new request ID.");
     browserSessionId = lock.browser_session_id ? String(lock.browser_session_id) : null;
     try {
-      browser = await openHeadlessBrowser(env, browserSessionId);
+      currentUrl = String(lock.current_url || "");
+      browser = await openHeadlessBrowser(env, browserSessionId, currentUrl, target);
       browserSessionId = String(browser.sessionId());
       const pages = await browser.pages();
       const page = pages.length ? pages[0] : await browser.newPage();
@@ -872,9 +905,9 @@ export default {
       ).bind(requestId, approvalId).first();
       if (existing) return json({ accepted: true, command, job_id: existing.job_id, status: existing.status, duplicate: true }, 202);
 
-      const target = command === "headless_open" ? safePublicUrl(url.searchParams.get("url") || "") : null;
+      const target = command === "headless_open" ? decodeHeadlessUrl(url.searchParams) : null;
       if (command === "headless_open" && !target) {
-        return json({ error: "Provide a valid public HTTP or HTTPS URL. Private hosts, credentials and custom ports are not allowed." }, 400);
+        return json({ error: "Provide url_b64 containing a Base64URL-encoded public HTTP or HTTPS URL. Private hosts, credentials and custom ports are not allowed." }, 400);
       }
       const buttonLabel = command === "headless_click"
         ? decodeBase64UrlUtf8(url.searchParams.get("button_b64") || "")
@@ -896,8 +929,8 @@ export default {
 
     const browserAction = HEADLESS_COMMANDS[command];
     if (browserAction) {
-      const target = safePublicUrl(url.searchParams.get("url") || "");
-      if (!target) return json({ error: "Provide a valid public HTTP or HTTPS URL. Local/private hosts, credentials and custom ports are not allowed." }, 400);
+      const target = decodeHeadlessUrl(url.searchParams);
+      if (!target) return json({ error: "Provide url_b64 containing a Base64URL-encoded public HTTP or HTTPS URL. Local/private hosts, credentials and custom ports are not allowed." }, 400);
       const existing = await env.DB.prepare(
         "SELECT * FROM jobs WHERE request_id = ? AND approval_id = ?"
       ).bind(requestId, approvalId).first();
