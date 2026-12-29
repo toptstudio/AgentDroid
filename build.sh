@@ -216,35 +216,3 @@ sha256sum "$TARGET_APK" > "$OUTPUT_DIR/SHA256SUMS.txt"
 printf '\nBUILD SUCCESS\nAPK: %s\n' "$TARGET_APK"
 printf 'APK SHA-256: %s\n' "$(cut -d ' ' -f 1 "$OUTPUT_DIR/SHA256SUMS.txt")"
 printf '\nBack up the signing keystore and password. Future updates require the same signing identity.\n'
- \\
-    || fail 'OkHttp public suffix data is missing from the APK.'
-"$APKSIGNER" sign --ks "$KEYSTORE" --ks-type PKCS12 \
-    --ks-pass env:AIBROWSER_KEYSTORE_PASS --key-pass env:AIBROWSER_KEYSTORE_PASS \
-    --ks-key-alias "$KEY_ALIAS" --out "$TARGET_APK" "$UNSIGNED_APK"
-
-printf '\n[5/5] Verify manifest, DEX, APK integrity and signature\n'
-BADGING="$BIN_DIR/apk-badging.txt"
-"$AAPT2" dump badging "$TARGET_APK" > "$BADGING"
-grep -Fq "package: name='$APP_ID'" "$BADGING" || fail 'APK package name does not match AgentDroid.'
-grep -Fq "versionCode='$APP_VERSION_CODE' versionName='$APP_VERSION_NAME'" "$BADGING" || fail 'APK version metadata does not match the requested version.'
-grep -Fq "minSdkVersion:'23'" "$BADGING" || fail 'APK minSdkVersion is not 23.'
-grep -Fq "targetSdkVersion:'$ANDROID_API_LEVEL'" "$BADGING" || fail 'APK targetSdkVersion does not match the Android SDK target.'
-unzip -Z1 "$TARGET_APK" | grep -Eq '^classes[0-9]*[.]dex$' || fail 'No DEX bytecode was found in the APK.'
-unzip -t "$TARGET_APK" >/dev/null || fail 'APK ZIP integrity verification failed.'
-"$APKSIGNER" verify --verbose --print-certs "$TARGET_APK" > "$OUTPUT_DIR/SIGNATURE-VERIFICATION.txt"
-sha256sum "$TARGET_APK" > "$OUTPUT_DIR/SHA256SUMS.txt"
-{
-    printf 'Application: AgentDroid\n'
-    printf 'Package: %s\n' "$APP_ID"
-    printf 'Version: %s\n' "$APP_VERSION_NAME"
-    printf 'Version code: %s\n' "$APP_VERSION_CODE"
-    printf 'Minimum Android: API 23\n'
-    printf 'Target Android: API %s\n' "$ANDROID_API_LEVEL"
-    printf 'R8 version: %s\n' "$(java -cp "$R8_JAR" com.android.tools.r8.R8 --version | head -n 1)"
-    printf 'APK: %s\n' "$TARGET_APK"
-    printf 'SHA-256: %s\n' "$(cut -d ' ' -f 1 "$OUTPUT_DIR/SHA256SUMS.txt")"
-} > "$OUTPUT_DIR/build-info.txt"
-
-printf '\nBUILD SUCCESS\nAPK: %s\n' "$TARGET_APK"
-printf 'APK SHA-256: %s\n' "$(cut -d ' ' -f 1 "$OUTPUT_DIR/SHA256SUMS.txt")"
-printf '\nBack up the signing keystore and password. Future updates require the same signing identity.\n'
