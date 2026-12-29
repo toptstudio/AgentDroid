@@ -1,17 +1,58 @@
 package studio.topt.agentdroid.agent;
 
 import android.net.Uri;
-import android.util.Base64;
+import android.os.Handler;
+import android.os.Looper;
 import android.webkit.ValueCallback;
+import android.webkit.WebMessage;
+import android.webkit.WebMessagePort;
 import android.webkit.WebView;
 
 import org.json.JSONObject;
-import org.json.JSONTokener;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 public final class AgentActionExecutor {
+    private static final long DOM_ACTION_TIMEOUT_MS = 8000L;
+    private static final String DOM_ACTION_BRIDGE_SCRIPT =
+            "(function(){"
+            + "if(window.__agentDroidDomActionBridge)return true;"
+            + "Object.defineProperty(window,'__agentDroidDomActionBridge',{value:true});"
+            + "window.addEventListener('message',function(event){"
+            + "if(event.data!=='agentdroid-dom-action-v1'||!event.ports||event.ports.length!==1)return;"
+            + "var port=event.ports[0];"
+            + "port.onmessage=function(message){"
+            + "var result={ok:false,reason:'Unsupported browser action'};"
+            + "try{var action=JSON.parse(message.data),target,tag,inputType,name,autocomplete,rect,label,details;"
+            + "if(action.action==='click'){"
+            + "try{target=document.querySelector(action.selector);}catch(error){result.reason='Invalid CSS selector';}"
+            + "if(target){label=((target.innerText||target.value||target.getAttribute('aria-label')||target.title||'')+'').trim();"
+            + "tag=(target.tagName||'').toLowerCase();inputType=(target.getAttribute('type')||'').toLowerCase();"
+            + "details=((target.getAttribute('name')||'')+' '+(target.getAttribute('href')||'')+' '+label).toLowerCase();"
+            + "if(tag==='input'&&(inputType==='submit'||inputType==='image'||inputType==='reset'))result={ok:false,blocked:true,reason:'Form submission controls must be used manually.'};"
+            + "else if(tag==='button'&&(inputType==='submit'||(!inputType&&target.closest('form'))))result={ok:false,blocked:true,reason:'Form submission controls must be used manually.'};"
+            + "else if(/\\b(pay|purchase|buy|place order|delete|remove|send|submit|transfer|checkout|publish|post|confirm payment)\\b/.test(details))result={ok:false,blocked:true,reason:'This looks like a consequential action. Complete it manually after reviewing the page.'};"
+            + "else if(target.disabled||target.getAttribute('aria-disabled')==='true')result={ok:false,reason:'Element is disabled'};"
+            + "else{rect=target.getBoundingClientRect();if(!rect.width||!rect.height||getComputedStyle(target).visibility==='hidden'||getComputedStyle(target).display==='none')result={ok:false,reason:'Element is not visible'};"
+            + "else{target.click();result={ok:true,reason:'Clicked '+(label.slice(0,120)||tag)};}}}}"
+            + "else if(action.action==='type'){"
+            + "try{target=document.querySelector(action.selector);}catch(error){result.reason='Invalid CSS selector';}"
+            + "if(target){tag=target.tagName.toLowerCase();inputType=(target.getAttribute('type')||'').toLowerCase();"
+            + "name=(target.getAttribute('name')||'').toLowerCase();autocomplete=(target.getAttribute('autocomplete')||'').toLowerCase();"
+            + "if(inputType==='password'||inputType==='file'||/pass|credit|card|cvv|otp|token/.test(name+' '+autocomplete))result={ok:false,blocked:true,reason:'Sensitive or file inputs must be handled manually.'};"
+            + "else if(target.disabled||target.readOnly)result={ok:false,reason:'Input is disabled or read-only'};"
+            + "else if(tag!=='input'&&tag!=='textarea'&&!target.isContentEditable)result={ok:false,reason:'Target is not an editable text field'};"
+            + "else{rect=target.getBoundingClientRect();if(!rect.width||!rect.height||getComputedStyle(target).visibility==='hidden'||getComputedStyle(target).display==='none')result={ok:false,reason:'Input is not visible'};"
+            + "else{if(target.isContentEditable)target.textContent=action.text;else{var prototype=Object.getPrototypeOf(target),descriptor=Object.getOwnPropertyDescriptor(prototype,'value');"
+            + "if(descriptor&&descriptor.set)descriptor.set.call(target,action.text);else target.value=action.text;}"
+            + "target.dispatchEvent(new Event('input',{bubbles:true}));target.dispatchEvent(new Event('change',{bubbles:true}));"
+            + "result={ok:true,reason:'Entered text into '+tag};}}}}"
+            + "else if(action.action==='find_text'){var found=window.find(action.text);result={ok:true,reason:'Page text search: '+(found?'found a match.':'no match found.')};}"
+            + "}catch(error){result={ok:false,reason:'Page action failed.'};}"
+            + "try{port.postMessage(JSON.stringify(result));}catch(error){}"
+            + "};port.start();"
+            + "});return true;})()";
+
     public interface Callback {
         void onComplete(String result);
     }
@@ -53,9 +94,8 @@ public final class AgentActionExecutor {
             if ("scroll_down".equals(type) || "scroll_up".equals(type)) {
                 int amount = Math.max(240, Math.min(1100, action.optInt("amount", 650)));
                 int delta = "scroll_down".equals(type) ? amount : -amount;
-                browser.evaluateJavascript("window.scrollBy(0," + delta + "); 'scrolled';", new ValueCallback<String>() {
-                    @Override public void onReceiveValue(String value) { callback.onComplete("Scrolled the page."); }
-                });
+                browser.scrollBy(0, delta);
+                callback.onComplete("Scrolled the page.");
                 return;
             }
             if ("click".equals(type)) {
@@ -64,8 +104,7 @@ public final class AgentActionExecutor {
                     callback.onComplete("A valid CSS selector is required for a click action.");
                     return;
                 }
-                String script = "(function(){var e;try{e=document.querySelector(" + JSONObject.quote(selector) + ");}catch(x){return JSON.stringify({ok:false,reason:'Invalid CSS selector'});}if(!e)return JSON.stringify({ok:false,reason:'Element not found'});var t=((e.innerText||e.value||e.getAttribute('aria-label')||e.title||'')+'').trim();var tag=(e.tagName||'').toLowerCase();var typ=(e.getAttribute('type')||'').toLowerCase();var d=((e.getAttribute('name')||'')+' '+(e.getAttribute('href')||'')+' '+t).toLowerCase();if(tag==='input'&&(typ==='submit'||typ==='image'||typ==='reset'))return JSON.stringify({ok:false,blocked:true,reason:'Form submission controls must be used manually.'});if(tag==='button'&&(typ==='submit'||(!typ&&e.closest('form'))))return JSON.stringify({ok:false,blocked:true,reason:'Form submission controls must be used manually.'});if(/\\b(pay|purchase|buy|place order|delete|remove|send|submit|transfer|checkout|publish|post|confirm payment)\\b/.test(d))return JSON.stringify({ok:false,blocked:true,reason:'This looks like a consequential action. Complete it manually after reviewing the page.'});if(e.disabled||e.getAttribute('aria-disabled')==='true')return JSON.stringify({ok:false,reason:'Element is disabled'});var r=e.getBoundingClientRect();if(!r.width||!r.height||getComputedStyle(e).visibility==='hidden'||getComputedStyle(e).display==='none')return JSON.stringify({ok:false,reason:'Element is not visible'});e.click();return JSON.stringify({ok:true,reason:'Clicked '+(t||e.tagName)});})()";
-                evaluateResult(browser, script, callback);
+                dispatchDomAction(browser, "click", selector, "", callback);
                 return;
             }
             if ("type".equals(type)) {
@@ -75,10 +114,7 @@ public final class AgentActionExecutor {
                     callback.onComplete("A valid selector and shorter text are required.");
                     return;
                 }
-                String selectorB64 = Base64.encodeToString(selector.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
-                String textB64 = Base64.encodeToString(text.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
-                String script = "(function(){function d(b){var s=atob(b),p='';for(var i=0;i<s.length;i++){var h=s.charCodeAt(i).toString(16);p+='%'+('0'+h).slice(-2);}return decodeURIComponent(p);}var sel,v;try{sel=d(" + JSONObject.quote(selectorB64) + ");v=d(" + JSONObject.quote(textB64) + ");}catch(x){return JSON.stringify({ok:false,reason:'Invalid encoded input'});}var e;try{e=document.querySelector(sel);}catch(x){return JSON.stringify({ok:false,reason:'Invalid CSS selector'});}if(!e)return JSON.stringify({ok:false,reason:'Element not found'});var tag=e.tagName.toLowerCase(),typ=(e.getAttribute('type')||'').toLowerCase(),name=(e.getAttribute('name')||'').toLowerCase(),auto=(e.getAttribute('autocomplete')||'').toLowerCase();if(typ==='password'||typ==='file'||/pass|credit|card|cvv|otp|token/.test(name+' '+auto))return JSON.stringify({ok:false,blocked:true,reason:'Sensitive or file inputs must be handled manually.'});if(e.disabled||e.readOnly)return JSON.stringify({ok:false,reason:'Input is disabled or read-only'});if(tag!=='input'&&tag!=='textarea'&&!e.isContentEditable)return JSON.stringify({ok:false,reason:'Target is not an editable text field'});var r=e.getBoundingClientRect();if(!r.width||!r.height||getComputedStyle(e).visibility==='hidden'||getComputedStyle(e).display==='none')return JSON.stringify({ok:false,reason:'Input is not visible'});if(e.isContentEditable)e.textContent=v;else{var p=Object.getPrototypeOf(e),dsc=Object.getOwnPropertyDescriptor(p,'value');if(dsc&&dsc.set)dsc.set.call(e,v);else e.value=v;}e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return JSON.stringify({ok:true,reason:'Entered text into '+tag});})()";
-                evaluateResult(browser, script, callback);
+                dispatchDomAction(browser, "type", selector, text, callback);
                 return;
             }
             if ("find_text".equals(type)) {
@@ -87,14 +123,7 @@ public final class AgentActionExecutor {
                     callback.onComplete("Provide the text to find.");
                     return;
                 }
-                String valueB64 = Base64.encodeToString(value.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
-                browser.evaluateJavascript(
-                        "(function(){try{var s=atob(" + JSONObject.quote(valueB64) + "),p='';for(var i=0;i<s.length;i++){var h=s.charCodeAt(i).toString(16);p+='%'+('0'+h).slice(-2);}return JSON.stringify({found:window.find(decodeURIComponent(p))});}catch(e){return JSON.stringify({found:false});}})()",
-                        new ValueCallback<String>() {
-                            @Override public void onReceiveValue(String result) {
-                                callback.onComplete("Page text search: " + (result != null && result.contains("true") ? "found a match." : "no match found."));
-                            }
-                        });
+                dispatchDomAction(browser, "find_text", "", value, callback);
                 return;
             }
             if ("done".equals(type)) {
@@ -175,15 +204,106 @@ public final class AgentActionExecutor {
         return true;
     }
 
-    private static void evaluateResult(WebView browser, String script, final Callback callback) {
-        browser.evaluateJavascript(script, new ValueCallback<String>() {
-            @Override public void onReceiveValue(String value) {
+    private static Uri securePageOrigin(WebView browser) {
+        String currentUrl = browser.getUrl();
+        if (currentUrl == null || currentUrl.isEmpty()) return null;
+        Uri page = Uri.parse(currentUrl);
+        String scheme = page.getScheme();
+        String host = page.getHost();
+        int port = page.getPort();
+        if (!"https".equalsIgnoreCase(scheme) || host == null || host.isEmpty()
+                || page.getUserInfo() != null || port < -1 || port > 65535) return null;
+        String normalizedHost = host.toLowerCase(Locale.ROOT);
+        if (normalizedHost.indexOf(':') >= 0 && !normalizedHost.startsWith("[")) {
+            normalizedHost = "[" + normalizedHost + "]";
+        }
+        String origin = "https://" + normalizedHost;
+        if (port != -1 && port != 443) origin += ":" + port;
+        return Uri.parse(origin);
+    }
+
+    private static void dispatchDomAction(final WebView browser, String actionName,
+                                          String selector, String text, final Callback callback) {
+        final String initialUrl = browser.getUrl();
+        final Uri targetOrigin = securePageOrigin(browser);
+        if (targetOrigin == null) {
+            callback.onComplete("Page actions require a secure HTTPS page with a valid origin.");
+            return;
+        }
+
+        final JSONObject payload = new JSONObject();
+        try {
+            payload.put("action", actionName);
+            payload.put("selector", selector == null ? "" : selector);
+            payload.put("text", text == null ? "" : text);
+        } catch (Exception error) {
+            callback.onComplete("Could not prepare the page action.");
+            return;
+        }
+
+        browser.evaluateJavascript(DOM_ACTION_BRIDGE_SCRIPT, new ValueCallback<String>() {
+            @Override public void onReceiveValue(String installed) {
+                if (!"true".equals(installed)) {
+                    callback.onComplete("The page could not initialize the secure action channel.");
+                    return;
+                }
+                if (!initialUrl.equals(browser.getUrl()) || !targetOrigin.equals(securePageOrigin(browser))) {
+                    callback.onComplete("The page changed before the action could be sent. Retry on the current page.");
+                    return;
+                }
+
+                final WebMessagePort[] channel;
                 try {
-                    Object decoded = new JSONTokener(value == null ? "null" : value).nextValue();
-                    JSONObject result = new JSONObject(decoded instanceof String ? (String) decoded : String.valueOf(decoded));
-                    callback.onComplete(result.optString("reason", "Action completed."));
-                } catch (Exception e) {
-                    callback.onComplete("Page action returned an unreadable result.");
+                    channel = browser.createWebMessageChannel();
+                } catch (Exception error) {
+                    callback.onComplete("This WebView could not create a page-message channel.");
+                    return;
+                }
+                final WebMessagePort nativePort = channel[0];
+                final Handler handler = new Handler(Looper.getMainLooper());
+                final boolean[] completed = new boolean[]{false};
+                final Runnable timeout = new Runnable() {
+                    @Override public void run() {
+                        if (completed[0]) return;
+                        completed[0] = true;
+                        nativePort.close();
+                        callback.onComplete("The page did not respond to the browser action.");
+                    }
+                };
+
+                nativePort.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
+                    @Override public void onMessage(WebMessagePort port, WebMessage message) {
+                        if (completed[0]) return;
+                        completed[0] = true;
+                        handler.removeCallbacks(timeout);
+                        String response = message == null ? "" : message.getData();
+                        port.close();
+                        try {
+                            JSONObject result = new JSONObject(response);
+                            callback.onComplete(result.optString("reason", "Page action completed."));
+                        } catch (Exception error) {
+                            callback.onComplete("Page action returned an unreadable result.");
+                        }
+                    }
+                });
+
+                handler.postDelayed(timeout, DOM_ACTION_TIMEOUT_MS);
+                try {
+                    browser.postWebMessage(
+                            new WebMessage("agentdroid-dom-action-v1", new WebMessagePort[]{channel[1]}),
+                            targetOrigin);
+                    if (!initialUrl.equals(browser.getUrl()) || !targetOrigin.equals(securePageOrigin(browser))) {
+                        throw new IllegalStateException("The page changed before the action was delivered.");
+                    }
+                    nativePort.postMessage(new WebMessage(payload.toString()));
+                } catch (Exception error) {
+                    if (!completed[0]) {
+                        completed[0] = true;
+                        handler.removeCallbacks(timeout);
+                        nativePort.close();
+                        try { channel[1].close(); } catch (Exception ignored) { }
+                        callback.onComplete("Could not send the page action: " + error.getMessage());
+                    }
                 }
             }
         });
