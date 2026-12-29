@@ -7,8 +7,9 @@ AgentDroid uses a small shell build pipeline with the installed Android SDK. It 
 | Stage | Tool | Input |
 |---|---|---|
 | Resource compilation/linking | Android Build Tools `aapt2` | `res/`, `AndroidManifest.xml` |
-| Java compilation | JDK `javac` | Java source and platform `android.jar` |
-| Shrinking/optimization/obfuscation/DEX | R8 8.1.56 | Compiled `.class` files |
+| Java compilation | JDK `javac` | Java source, Android `android.jar`, OkHttp/Okio/Kotlin runtime JARs |
+| HTTPS transport | OkHttp 5.5.1 | HTTP/2 via ALPN with HTTP/1.1 fallback; shared connection pool |
+| Shrinking/optimization/obfuscation/DEX | R8 8.1.56 | Compiled classes and pinned runtime JARs |
 | Packaging | `zip` | Resource APK and generated DEX |
 | Signing | Android Build Tools `apksigner` | AgentDroid PKCS#12 key |
 | Verification | `aapt2`, `unzip`, `apksigner verify` | Final APK |
@@ -25,6 +26,12 @@ The script reads `ANDROID_SDK_ROOT` (or `ANDROID_HOME`), `ANDROID_API_LEVEL` and
 ## OpenAI Responses API and web search
 
 When the configured endpoint host is `api.openai.com`, AgentDroid uses `/v1/responses`, the built-in `web_search` tool and a strict `browser_action` function schema. Other HTTPS-compatible endpoints continue to use Chat Completions for interoperability. API keys remain stored in Android Keystore and are sent only to the configured model provider.
+
+## Signal HTTPS transport
+
+The Android app is an outbound HTTPS client, not an internet-facing server. The remote Signal API remains a Cloudflare Worker backed by D1. OkHttp 5.5.1 is compiled as Java-callable JVM bytecode with its pinned Okio and Kotlin runtime dependencies. It negotiates HTTP/2 using ALPN when supported and automatically falls back to HTTP/1.1. Redirects remain disabled so bearer credentials are never forwarded to another origin. Signal operations run on background executors, use bounded timeouts, and cap response bodies.
+
+The build downloads exact Maven Central artifacts and verifies each JAR against its published SHA-256 sidecar before compilation and R8 processing.
 
 ## Browser agent and crawling
 
