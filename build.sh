@@ -25,7 +25,7 @@ R8_VERSION="${R8_VERSION:-8.1.56}"
 R8_JAR="${R8_JAR:-$TOOLCHAIN_DIR/r8.jar}"
 DEPS_DIR="$TOOLCHAIN_DIR/dependencies"
 OKHTTP_VERSION="5.5.1"
-OKIO_VERSION="3.18.1"
+OKIO_VERSION="3.18.2"
 KOTLIN_STDLIB_VERSION="2.1.21"
 ANNOTATIONS_VERSION="13.0"
 
@@ -69,14 +69,15 @@ download_maven_jar() {
         curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
             "$base_url.jar" -o "$target.tmp"
         curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
-            "$base_url.jar.sha256" -o "$target.sha256"
+            "$base_url.jar.sha1" -o "$target.sha1"
         local expected actual
-        expected="$(tr -d '\\r\\n' < "$target.sha256" | awk '{print $1}')"
-        [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]] || fail "Invalid Maven SHA-256 metadata for $artifact."
-        actual="$(sha256sum "$target.tmp" | awk '{print $1}')"
-        [[ "${actual,,}" == "${expected,,}" ]] || fail "SHA-256 verification failed for $artifact."
+        expected="$(tr -d '\\r\\n' < "$target.sha1" | awk '{print $1}')"
+        [[ "$expected" =~ ^[a-fA-F0-9]{40}$ ]] || fail "Invalid Maven SHA-1 metadata for $artifact."
+        actual="$(sha1sum "$target.tmp" | awk '{print $1}')"
+        [[ "${actual,,}" == "${expected,,}" ]] || fail "Maven checksum verification failed for $artifact."
+        sha256sum "$target.tmp"
         mv "$target.tmp" "$target"
-        rm -f "$target.sha256"
+        rm -f "$target.sha1"
     fi
     [[ -s "$target" ]] || fail "Dependency download is missing: $target"
 }
