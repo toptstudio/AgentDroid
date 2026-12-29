@@ -173,7 +173,7 @@ public final class SignalBridgeClient {
         try {
             java.net.URI uri = new java.net.URI(base);
             String host = uri.getHost();
-            String hostPattern = "(?i)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+";
+            String hostPattern = "(?i)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+";
             if (!"https".equalsIgnoreCase(uri.getScheme()) || host == null
                     || !host.matches(hostPattern) || uri.getPort() != -1 && uri.getPort() != 443
                     || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null
