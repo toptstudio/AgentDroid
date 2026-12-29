@@ -1,12 +1,14 @@
 package studio.topt.agentdroid.agent;
 
 import android.net.Uri;
+import android.util.Base64;
 import android.webkit.ValueCallback;
 import android.webkit.WebView;
 
 import org.json.JSONObject;
 import org.json.JSONTokener;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 public final class AgentActionExecutor {
@@ -73,7 +75,9 @@ public final class AgentActionExecutor {
                     callback.onComplete("A valid selector and shorter text are required.");
                     return;
                 }
-                String script = "(function(){var e;try{e=document.querySelector(" + JSONObject.quote(selector) + ");}catch(x){return JSON.stringify({ok:false,reason:'Invalid CSS selector'});}if(!e)return JSON.stringify({ok:false,reason:'Element not found'});var tag=e.tagName.toLowerCase(),typ=(e.getAttribute('type')||'').toLowerCase(),name=(e.getAttribute('name')||'').toLowerCase(),auto=(e.getAttribute('autocomplete')||'').toLowerCase();if(typ==='password'||typ==='file'||/pass|credit|card|cvv|otp|token/.test(name+' '+auto))return JSON.stringify({ok:false,blocked:true,reason:'Sensitive or file inputs must be handled manually.'});if(e.disabled||e.readOnly)return JSON.stringify({ok:false,reason:'Input is disabled or read-only'});if(tag!=='input'&&tag!=='textarea'&&!e.isContentEditable)return JSON.stringify({ok:false,reason:'Target is not an editable text field'});var r=e.getBoundingClientRect();if(!r.width||!r.height||getComputedStyle(e).visibility==='hidden'||getComputedStyle(e).display==='none')return JSON.stringify({ok:false,reason:'Input is not visible'});var v=" + JSONObject.quote(text) + ";if(e.isContentEditable)e.textContent=v;else{var p=Object.getPrototypeOf(e),d=Object.getOwnPropertyDescriptor(p,'value');if(d&&d.set)d.set.call(e,v);else e.value=v;}e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return JSON.stringify({ok:true,reason:'Entered text into '+tag});})()";
+                String selectorB64 = Base64.encodeToString(selector.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+                String textB64 = Base64.encodeToString(text.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+                String script = "(function(){function d(b){var s=atob(b),p='';for(var i=0;i<s.length;i++){var h=s.charCodeAt(i).toString(16);p+='%'+('0'+h).slice(-2);}return decodeURIComponent(p);}var sel,v;try{sel=d(" + JSONObject.quote(selectorB64) + ");v=d(" + JSONObject.quote(textB64) + ");}catch(x){return JSON.stringify({ok:false,reason:'Invalid encoded input'});}var e;try{e=document.querySelector(sel);}catch(x){return JSON.stringify({ok:false,reason:'Invalid CSS selector'});}if(!e)return JSON.stringify({ok:false,reason:'Element not found'});var tag=e.tagName.toLowerCase(),typ=(e.getAttribute('type')||'').toLowerCase(),name=(e.getAttribute('name')||'').toLowerCase(),auto=(e.getAttribute('autocomplete')||'').toLowerCase();if(typ==='password'||typ==='file'||/pass|credit|card|cvv|otp|token/.test(name+' '+auto))return JSON.stringify({ok:false,blocked:true,reason:'Sensitive or file inputs must be handled manually.'});if(e.disabled||e.readOnly)return JSON.stringify({ok:false,reason:'Input is disabled or read-only'});if(tag!=='input'&&tag!=='textarea'&&!e.isContentEditable)return JSON.stringify({ok:false,reason:'Target is not an editable text field'});var r=e.getBoundingClientRect();if(!r.width||!r.height||getComputedStyle(e).visibility==='hidden'||getComputedStyle(e).display==='none')return JSON.stringify({ok:false,reason:'Input is not visible'});if(e.isContentEditable)e.textContent=v;else{var p=Object.getPrototypeOf(e),dsc=Object.getOwnPropertyDescriptor(p,'value');if(dsc&&dsc.set)dsc.set.call(e,v);else e.value=v;}e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return JSON.stringify({ok:true,reason:'Entered text into '+tag});})()";
                 evaluateResult(browser, script, callback);
                 return;
             }
@@ -83,11 +87,14 @@ public final class AgentActionExecutor {
                     callback.onComplete("Provide the text to find.");
                     return;
                 }
-                browser.evaluateJavascript("JSON.stringify({found:window.find(" + JSONObject.quote(value) + ")})", new ValueCallback<String>() {
-                    @Override public void onReceiveValue(String result) {
-                        callback.onComplete("Page text search: " + (result != null && result.contains("true") ? "found a match." : "no match found."));
-                    }
-                });
+                String valueB64 = Base64.encodeToString(value.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+                browser.evaluateJavascript(
+                        "(function(){try{var s=atob(" + JSONObject.quote(valueB64) + "),p='';for(var i=0;i<s.length;i++){var h=s.charCodeAt(i).toString(16);p+='%'+('0'+h).slice(-2);}return JSON.stringify({found:window.find(decodeURIComponent(p))});}catch(e){return JSON.stringify({found:false});}})()",
+                        new ValueCallback<String>() {
+                            @Override public void onReceiveValue(String result) {
+                                callback.onComplete("Page text search: " + (result != null && result.contains("true") ? "found a match." : "no match found."));
+                            }
+                        });
                 return;
             }
             if ("done".equals(type)) {
