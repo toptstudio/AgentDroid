@@ -185,7 +185,7 @@ From bridge/cloudflare/:
 12. Copy the generated /secret=12_DIGITS/ URL and share it with ChatGPT.
 13. Keep AgentDroid open in the foreground while approving and running phone-side jobs.
 
-Apply all D1 migrations in order: 0001_initial.sql, 0002_connection_approval.sql, 0003_request_history_blocklist.sql and 0004_device_profile.sql. The Worker root is intentionally a generic 404.
+Apply all D1 migrations in order: 0001_initial.sql, 0002_connection_approval.sql, 0003_request_history_blocklist.sql, 0004_device_profile.sql and 0005_headless_browser_sessions.sql. The Worker root is intentionally a generic 404. The Wrangler configuration enables the `nodejs_compat` compatibility flag required by the Puppeteer session workflow.
 
 ## 9. Browser JavaScript consent
 
