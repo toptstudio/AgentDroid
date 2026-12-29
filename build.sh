@@ -179,7 +179,7 @@ printf '\n-printconfiguration %s\n' "$R8_REPORT_DIR/merged-proguard-config.txt" 
 
 java -Xmx1536m -cp "$R8_JAR" com.android.tools.r8.R8 \
     --release --lib "$ANDROID_JAR" --lib "$ANNOTATIONS_JAR" --min-api 23 \
-    --pg-conf "$MERGED_PROGUARD" \
+    --pg-conf "$MERGED_PROGUARD" --pg-map-output "$R8_REPORT_DIR/mapping.txt" \
     --output "$DEX_DIR" "${CLASS_FILES[@]}" "$OKHTTP_JAR" "$OKIO_JAR" "$KOTLIN_STDLIB_JAR"
 bash "$PROJECT_DIR/scripts/check-r8-android-components.sh" "$R8_REPORT_DIR/mapping.txt"
 mapfile -t DEX_FILES < <(find "$DEX_DIR" -maxdepth 1 -type f -name 'classes*.dex' -print | sort)
