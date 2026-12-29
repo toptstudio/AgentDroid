@@ -171,11 +171,14 @@ public final class SignalBridgeClient {
         if (value == null) return null;
         String base = value.trim().replaceAll("/+$", "");
         try {
-            java.net.URL url = new java.net.URL(base);
-            if (!"https".equalsIgnoreCase(url.getProtocol()) || url.getHost().isEmpty()
-                    || url.getUserInfo() != null || url.getQuery() != null || url.getRef() != null
-                    || (url.getPath() != null && !url.getPath().isEmpty() && !"/".equals(url.getPath()))) return null;
-            return base;
+            java.net.URI uri = new java.net.URI(base);
+            String host = uri.getHost();
+            String hostPattern = "(?i)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+";
+            if (!"https".equalsIgnoreCase(uri.getScheme()) || host == null
+                    || !host.matches(hostPattern) || uri.getPort() != -1 && uri.getPort() != 443
+                    || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null
+                    || (uri.getPath() != null && !uri.getPath().isEmpty() && !"/".equals(uri.getPath()))) return null;
+            return uri.toASCIIString().replaceAll("/+$", "");
         } catch (Exception e) {
             return null;
         }
