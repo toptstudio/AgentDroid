@@ -61,31 +61,30 @@ download_maven_jar() {
     local group_path="$1"
     local artifact="$2"
     local version="$3"
+    local expected_sha256="$4"
     local target="$DEPS_DIR/$artifact-$version.jar"
     local base_url="https://repo.maven.apache.org/maven2/$group_path/$artifact/$version/$artifact-$version"
+    [[ "$expected_sha256" =~ ^[a-fA-F0-9]{64}$ ]] || fail "Invalid pinned SHA-256 for $artifact."
     mkdir -p "$DEPS_DIR"
     if [[ ! -s "$target" ]]; then
         printf 'Downloading %s %s from Maven Central...\n' "$artifact" "$version"
         curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
             "$base_url.jar" -o "$target.tmp"
-        curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
-            "$base_url.jar.sha1" -o "$target.sha1"
-        local expected actual
-        expected="$(awk '{print $1}' "$target.sha1")"
-        [[ "$expected" =~ ^[a-fA-F0-9]{40}$ ]] || fail "Invalid Maven SHA-1 metadata for $artifact."
-        actual="$(sha1sum "$target.tmp" | awk '{print $1}')"
-        [[ "${actual,,}" == "${expected,,}" ]] || fail "Maven checksum verification failed for $artifact."
-        sha256sum "$target.tmp"
+        local actual_sha256
+        actual_sha256="$(sha256sum "$target.tmp" | awk '{print $1}')"
+        [[ "${actual_sha256,,}" == "${expected_sha256,,}" ]] || {
+            rm -f "$target.tmp"
+            fail "Pinned SHA-256 verification failed for $artifact $version."
+        }
         mv "$target.tmp" "$target"
-        rm -f "$target.sha1"
     fi
     [[ -s "$target" ]] || fail "Dependency download is missing: $target"
 }
 
-download_maven_jar "com/squareup/okhttp3" "okhttp-jvm" "$OKHTTP_VERSION"
-download_maven_jar "com/squareup/okio" "okio-jvm" "$OKIO_VERSION"
-download_maven_jar "org/jetbrains/kotlin" "kotlin-stdlib" "$KOTLIN_STDLIB_VERSION"
-download_maven_jar "org/jetbrains" "annotations" "$ANNOTATIONS_VERSION"
+download_maven_jar "com/squareup/okhttp3" "okhttp-jvm" "$OKHTTP_VERSION" "4039527bd1f2e40b66e20b0e52c689cf56074b938ea02678141495f5160f1047"
+download_maven_jar "com/squareup/okio" "okio-jvm" "$OKIO_VERSION" "681fed549d1d2c63710f42c9eab433d642c71af778babd67035c50f8c425aaff"
+download_maven_jar "org/jetbrains/kotlin" "kotlin-stdlib" "$KOTLIN_STDLIB_VERSION" "263bdc679e1f62012db7b091796279b6d71cf36f4797a98ff1ace05835f201c8"
+download_maven_jar "org/jetbrains" "annotations" "$ANNOTATIONS_VERSION" "ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478"
 
 OKHTTP_JAR="$DEPS_DIR/okhttp-jvm-$OKHTTP_VERSION.jar"
 OKIO_JAR="$DEPS_DIR/okio-jvm-$OKIO_VERSION.jar"
