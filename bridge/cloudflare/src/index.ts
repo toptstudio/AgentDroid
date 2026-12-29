@@ -517,6 +517,16 @@ async function runHeadlessSession(
       currentUrl = String(lock.current_url || "");
       browser = await openHeadlessBrowser(env, browserSessionId, currentUrl, target);
       browserSessionId = String(browser.sessionId());
+      const retained = await env.DB.prepare(
+        "UPDATE headless_browser_sessions SET browser_session_id = ?, last_used_at = ? " +
+        "WHERE approval_id = ? AND lock_until > ? RETURNING approval_id"
+      ).bind(browserSessionId, Date.now(), approvalId, Date.now()).first();
+      if (!retained) {
+        await browser.close();
+        browser = null;
+        browserSessionId = null;
+        throw new Error("This approved browser session was revoked while starting. Open a new approved connection.");
+      }
       const pages = await browser.pages();
       const page = pages.length ? pages[0] : await browser.newPage();
       await attachPublicRequestGuard(page);
