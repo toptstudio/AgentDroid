@@ -5,5 +5,4 @@
 # Keep runtime metadata required by annotations, reflection and Kotlin libraries.
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,LineNumberTable,SourceFile
 
--printmapping .build/reports/mapping.txt
 -printusage .build/reports/removed-code.txt
