@@ -7,8 +7,10 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -44,6 +46,7 @@ public final class SignalSettingsActivity extends Activity {
         super.onCreate(savedInstanceState);
         buildScreen();
         loadSavedValues();
+        installPersistenceListeners();
     }
 
     private void buildScreen() {
@@ -75,6 +78,7 @@ public final class SignalSettingsActivity extends Activity {
         controlCode.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12)});
         controlCode.setSingleLine(true);
         root.addView(controlCode);
+        root.addView(text("Your 12-digit URL code is saved encrypted on this device as soon as it is complete. The Worker setup secret is never saved by the app."));
 
         Button generate = button("Generate new 12-digit URL code");
         root.addView(generate);
@@ -133,6 +137,54 @@ public final class SignalSettingsActivity extends Activity {
         }
     }
 
+    private void installPersistenceListeners() {
+        baseUrl.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(Editable editable) {
+                String base = SignalBridgeClient.normalizeBaseUrl(editable.toString());
+                if (base == null) return;
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("signal_bridge_url", base).apply();
+                refreshPrivateUrlPreview(base);
+            }
+        });
+        controlCode.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(Editable editable) {
+                String candidate = editable.toString().trim();
+                if (!isControlCode(candidate)) return;
+                try {
+                    String previous = BridgeCredentialStore.readControlCode(SignalSettingsActivity.this);
+                    if (!candidate.equals(previous)) {
+                        BridgeCredentialStore.saveDeviceToken(SignalSettingsActivity.this, "");
+                    }
+                    BridgeCredentialStore.saveControlCode(SignalSettingsActivity.this, candidate);
+                    String base = SignalBridgeClient.normalizeBaseUrl(baseUrl.getText().toString());
+                    refreshPrivateUrlPreview(base);
+                    status.setText("12-digit URL code saved encrypted on this phone. Pair to activate it.");
+                } catch (Exception e) {
+                    status.setText("Could not securely save the URL code: " + e.getMessage());
+                }
+            }
+        });
+    }
+
+    private void refreshPrivateUrlPreview(String normalizedBase) {
+        if (normalizedBase == null) return;
+        String code = controlCode.getText().toString().trim();
+        if (isControlCode(code)) accessUrl.setText(normalizedBase + "/secret=" + code + "/");
+    }
+
+    private static boolean isControlCode(String value) {
+        if (value == null || value.length() != 12) return false;
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (ch < '0' || ch > '9') return false;
+        }
+        return true;
+    }
+
     private void generateControlCode() {
         SecureRandom random = new SecureRandom();
         StringBuilder code = new StringBuilder(12);
@@ -150,12 +202,23 @@ public final class SignalSettingsActivity extends Activity {
             baseUrl.setError("Enter a valid HTTPS Worker address.");
             return;
         }
-        if (!code.matches("\\d{12}")) {
+        if (!isControlCode(code)) {
             controlCode.setError("Enter exactly 12 decimal digits, or generate a code.");
             return;
         }
         if (setup.length() < 24) {
             setupCode.setError("Use the SETUP_CODE configured on the Worker (at least 24 characters).");
+            return;
+        }
+
+        try {
+            BridgeCredentialStore.saveControlCode(this, code);
+            boolean urlSaved = getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putString("signal_bridge_url", base).commit();
+            if (!urlSaved) throw new IllegalStateException("Could not save the Signal server address.");
+            refreshPrivateUrlPreview(base);
+        } catch (Exception e) {
+            status.setText("Could not save the pairing details securely: " + e.getMessage());
             return;
         }
 
@@ -176,7 +239,8 @@ public final class SignalSettingsActivity extends Activity {
                 catch (Exception ignored) { }
                 BridgeCredentialStore.saveControlCode(this, code);
                 BridgeCredentialStore.saveDeviceToken(this, deviceToken);
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("signal_bridge_url", base).apply();
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putString("signal_bridge_url", base).putBoolean("signal_bridge_paired", true).apply();
                 runOnUiThread(() -> {
                     pairButton.setEnabled(true);
                     accessUrl.setText(base + "/secret=" + code + "/");
@@ -195,7 +259,10 @@ public final class SignalSettingsActivity extends Activity {
 
     private void copyAccessUrl() {
         String value = accessUrl.getText().toString().trim();
-        if (!value.startsWith("https://") || value.contains("Pair this app")) {
+        String deviceToken;
+        try { deviceToken = BridgeCredentialStore.readDeviceToken(this); }
+        catch (Exception e) { deviceToken = ""; }
+        if (!value.startsWith("https://") || value.contains("Pair this app") || deviceToken.isEmpty()) {
             Toast.makeText(this, "Pair AgentDroid before copying the private URL.", Toast.LENGTH_SHORT).show();
             return;
         }
