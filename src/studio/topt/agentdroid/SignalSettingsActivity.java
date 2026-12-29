@@ -144,7 +144,16 @@ public final class SignalSettingsActivity extends Activity {
             @Override public void afterTextChanged(Editable editable) {
                 String base = SignalBridgeClient.normalizeBaseUrl(editable.toString());
                 if (base == null) return;
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("signal_bridge_url", base).apply();
+                SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+                String previousBase = prefs.getString("signal_bridge_url", "");
+                if (!base.equals(previousBase)) {
+                    try { BridgeCredentialStore.saveDeviceToken(SignalSettingsActivity.this, ""); }
+                    catch (Exception e) {
+                        status.setText("Could not clear the previous server pairing: " + e.getMessage());
+                        return;
+                    }
+                }
+                prefs.edit().putString("signal_bridge_url", base).apply();
                 refreshPrivateUrlPreview(base);
             }
         });
