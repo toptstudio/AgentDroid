@@ -1,8 +1,8 @@
-import puppeteer from "@cloudflare/puppeteer";
+import puppeteer, { type BrowserWorker } from "@cloudflare/puppeteer";
 
 interface Env {
   DB: any;
-  BROWSER: { quickAction(action: "content" | "markdown", options: Record<string, unknown>): Promise<Response> };
+  BROWSER: BrowserWorker & { quickAction(action: "content" | "markdown", options: Record<string, unknown>): Promise<Response> };
   SETUP_CODE: string;
 }
 
@@ -405,7 +405,7 @@ async function openHeadlessBrowser(
     try { storedHost = new URL(storedUrl).hostname.toLowerCase(); } catch { }
     if (storedHost && storedHost !== target.hostname.toLowerCase()) {
       try {
-        const previous = await puppeteer.connect(env.BROWSER as any, storedSessionId);
+        const previous = await puppeteer.connect(env.BROWSER, storedSessionId);
         await previous.close();
       } catch {
         // The old session may already have expired.
@@ -415,7 +415,7 @@ async function openHeadlessBrowser(
   }
   if (storedSessionId) {
     try {
-      return await puppeteer.connect(env.BROWSER as any, storedSessionId);
+      return await puppeteer.connect(env.BROWSER, storedSessionId);
     } catch {
       if (!target) {
         throw new Error("The headless browser session expired. Reopen the page with headless_open.");
@@ -431,7 +431,7 @@ async function openHeadlessBrowser(
     allowedDomains: [host, "*." + host],
     allowedDomainSets: ["common-cdns"]
   };
-  return puppeteer.launch(env.BROWSER as any, {
+  return puppeteer.launch(env.BROWSER, {
     keep_alive: HEADLESS_IDLE_MS,
     guardrails
   });
@@ -482,7 +482,7 @@ async function closeHeadlessSession(env: Env, approvalId: string): Promise<void>
   const sessionId = row?.browser_session_id ? String(row.browser_session_id) : "";
   if (!sessionId) return;
   try {
-    const browser = await puppeteer.connect(env.BROWSER as any, sessionId);
+    const browser = await puppeteer.connect(env.BROWSER, sessionId);
     await browser.close();
   } catch {
     // The browser may already have expired or been closed by Browser Run.
