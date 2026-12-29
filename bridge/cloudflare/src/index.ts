@@ -417,16 +417,23 @@ async function openHeadlessBrowser(
     try {
       return await puppeteer.connect(env.BROWSER as any, storedSessionId);
     } catch {
-      // Browser Run may have closed an idle session. Start a fresh isolated session.
+      if (!target) {
+        throw new Error("The headless browser session expired. Reopen the page with headless_open.");
+      }
+      // A fresh target URL below gets a new session with hostname guardrails.
     }
   }
-  const guardrails = target ? {
-    allowedDomains: [target.hostname.toLowerCase(), "*." + target.hostname.toLowerCase()],
+  if (!target) {
+    throw new Error("No headless browser session exists. Call headless_open with a Base64URL-encoded public URL first.");
+  }
+  const host = target.hostname.toLowerCase();
+  const guardrails = {
+    allowedDomains: [host, "*." + host],
     allowedDomainSets: ["common-cdns"]
-  } : undefined;
+  };
   return puppeteer.launch(env.BROWSER as any, {
     keep_alive: HEADLESS_IDLE_MS,
-    ...(guardrails ? { guardrails } : {})
+    guardrails
   });
 }
 
