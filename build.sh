@@ -159,11 +159,22 @@ for library_jar in "$OKHTTP_JAR" "$OKIO_JAR" "$KOTLIN_STDLIB_JAR"; do
     done < <(unzip -Z1 "$library_jar")
 done
 
-grep -Fq 'okhttp3.internal.publicsuffix.PublicSuffixDatabase' "$MERGED_PROGUARD" \
-    || fail 'OkHttp consumer shrinker rules are missing; refusing to build.'
-PUBLIC_SUFFIX_RESOURCE="$(find "$LIB_RESOURCES_DIR/okhttp3/internal/publicsuffix" -maxdepth 1 -type f -name '*.gz' -print -quit 2>/dev/null || true)"
-[[ -n "$PUBLIC_SUFFIX_RESOURCE" && -s "$PUBLIC_SUFFIX_RESOURCE" ]] \
-    || fail 'OkHttp public suffix data was not found in the pinned dependency.'
+# OkHttp 5.5.x derives its resource filename from PublicSuffixDatabase.simpleName.
+# Keep that class name stable and retain the database resource in the APK.
+cat >> "$MERGED_PROGUARD" <<'PROGUARD'
+-dontwarn javax.annotation.**
+-dontwarn org.codehaus.mojo.animal_sniffer.*
+-dontwarn okhttp3.internal.platform.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-keepnames class okhttp3.internal.publicsuffix.PublicSuffixDatabase
+PROGUARD
+
+grep -Fq -- '-keepnames class okhttp3.internal.publicsuffix.PublicSuffixDatabase' "$MERGED_PROGUARD" \
+    || fail 'OkHttp public-suffix class-name keep rule is missing.'
+PUBLIC_SUFFIX_RESOURCE="$LIB_RESOURCES_DIR/okhttp3/internal/publicsuffix/PublicSuffixDatabase.list"
+[[ -s "$PUBLIC_SUFFIX_RESOURCE" ]] \
+    || fail 'OkHttp PublicSuffixDatabase.list resource was not found in the pinned dependency.'
 printf '\n-printconfiguration %s\n' "$R8_REPORT_DIR/merged-proguard-config.txt" >> "$MERGED_PROGUARD"
 
 java -Xmx1536m -cp "$R8_JAR" com.android.tools.r8.R8 \
@@ -183,8 +194,8 @@ for dex_file in "${DEX_FILES[@]}"; do
     (cd "$DEX_DIR" && zip -q "$UNSIGNED_APK" "$(basename -- "$dex_file")")
 done
 (cd "$LIB_RESOURCES_DIR" && zip -qr "$UNSIGNED_APK" .)
-unzip -Z1 "$UNSIGNED_APK" | grep -Eq '^okhttp3/internal/publicsuffix/[^/]+[.]gz$' \
-    || fail 'OkHttp public suffix data is missing from the APK.'
+unzip -Z1 "$UNSIGNED_APK" | grep -Fqx 'okhttp3/internal/publicsuffix/PublicSuffixDatabase.list' \
+    || fail 'OkHttp PublicSuffixDatabase.list is missing from the APK.'
 
 "$APKSIGNER" sign --ks "$KEYSTORE" --ks-type PKCS12 \
     --ks-pass env:AIBROWSER_KEYSTORE_PASS --key-pass env:AIBROWSER_KEYSTORE_PASS \
