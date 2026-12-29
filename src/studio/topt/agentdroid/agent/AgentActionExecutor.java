@@ -140,8 +140,7 @@ public final class AgentActionExecutor {
 
     public static boolean looksLikeWebAddress(String value) {
         if (value == null || value.isEmpty() || value.length() > 2048) return false;
-        String candidate = value.regionMatches(true, 0, "www.", 0, 4)
-                ? "https://" + value : "https://" + value;
+        String candidate = "https://" + value;
         for (int i = 0; i < candidate.length(); i++) {
             if (Character.isISOControl(candidate.charAt(i)) || Character.isWhitespace(candidate.charAt(i))) return false;
         }
