@@ -144,7 +144,14 @@ public final class MainActivity extends Activity {
         localTag.setGravity(Gravity.CENTER_VERTICAL);
         brandBar.addView(localTag, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
         Button signal = smallButton("Signal", false);
-        signal.setOnClickListener(v -> startActivity(new Intent(MainActivity.this, SignalSettingsActivity.class)));
+        signal.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(MainActivity.this, SignalSettingsActivity.class));
+            } catch (RuntimeException error) {
+                Toast.makeText(MainActivity.this, "Could not open Signal settings: "
+                        + error.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
+            }
+        });
         LinearLayout.LayoutParams signalParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
         signalParams.leftMargin = dp(5);
         brandBar.addView(signal, signalParams);
