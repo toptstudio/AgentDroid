@@ -414,7 +414,7 @@ async function readHeadlessState(page: any): Promise<any> {
         return {
           label: String(element.getAttribute("aria-label") || element.innerText
             || element.textContent || element.value || element.getAttribute("title") || "")
-            .split(/\\s+/).filter(Boolean).join(" ").slice(0, 160),
+            .split(/\s+/).filter(Boolean).join(" ").slice(0, 160),
           disabled: Boolean(element.disabled) || element.getAttribute("aria-disabled") === "true",
           visible: Boolean(rect.width && rect.height) && style.display !== "none"
             && style.visibility !== "hidden" && Number(style.opacity || "1") > 0,
@@ -467,7 +467,7 @@ async function runHeadlessSession(
           const raw = await element.evaluate((node: any) => JSON.stringify({
             label: String(node.getAttribute("aria-label") || node.innerText
               || node.textContent || node.value || node.getAttribute("title") || "")
-              .split(/\\s+/).filter(Boolean).join(" ").slice(0, 160),
+              .split(/\s+/).filter(Boolean).join(" ").slice(0, 160),
             disabled: Boolean(node.disabled) || node.getAttribute("aria-disabled") === "true",
             visible: (() => {
               const style = window.getComputedStyle(node);
