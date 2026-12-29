@@ -152,6 +152,7 @@ public final class SignalSettingsActivity extends Activity {
                         status.setText("Could not clear the previous server pairing: " + e.getMessage());
                         return;
                     }
+                    status.setText("Server address changed. Pair this device with the new Worker URL.");
                 }
                 prefs.edit().putString("signal_bridge_url", base).apply();
                 refreshPrivateUrlPreview(base);
@@ -249,7 +250,7 @@ public final class SignalSettingsActivity extends Activity {
                 BridgeCredentialStore.saveControlCode(this, code);
                 BridgeCredentialStore.saveDeviceToken(this, deviceToken);
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                        .putString("signal_bridge_url", base).putBoolean("signal_bridge_paired", true).apply();
+                        .putString("signal_bridge_url", base).apply();
                 runOnUiThread(() -> {
                     pairButton.setEnabled(true);
                     accessUrl.setText(base + "/secret=" + code + "/");
