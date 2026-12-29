@@ -14,7 +14,7 @@ if grep -RIn --include='*.java' 'setJavaScriptEnabled(true)' "$ROOT/src"; then
     echo 'WebView JavaScript must not be enabled unconditionally.' >&2
     exit 1
 fi
-if grep -RIn --include='*.java' -E 'loadDataWithBaseURL\\(|document\\.write\\(|innerHTML[[:space:]]*=' "$ROOT/src"; then
+if grep -RIn --include='*.java' -E 'loadDataWithBaseURL[(]|document[.]write[(]|innerHTML[[:space:]]*=' "$ROOT/src"; then
     echo 'Untrusted content must not be written into an HTML execution context.' >&2
     exit 1
 fi
