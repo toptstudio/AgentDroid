@@ -12,8 +12,8 @@ OUTPUT_DIR="$PROJECT_DIR/release/output"
 REPORT_DIR="$OUTPUT_DIR/reports"
 R8_REPORT_DIR="$BUILD_DIR/reports"
 APP_ID="studio.topt.agentdroid"
-APP_VERSION_NAME="${APP_VERSION_NAME:-0.3.3}"
-APP_VERSION_CODE="${APP_VERSION_CODE:-6}"
+APP_VERSION_NAME="${APP_VERSION_NAME:-0.3.4}"
+APP_VERSION_CODE="${APP_VERSION_CODE:-7}"
 APK_NAME="AgentDroid-${APP_VERSION_NAME}.apk"
 TARGET_APK="$OUTPUT_DIR/$APK_NAME"
 ANDROID_API_LEVEL="${ANDROID_API_LEVEL:-36}"
@@ -23,6 +23,11 @@ KEYSTORE="${SIGNING_KEYSTORE:-$PROJECT_DIR/signing/agentdroid-release.keystore}"
 KEY_ALIAS="${KEYSTORE_ALIAS:-agentdroid}"
 R8_VERSION="${R8_VERSION:-8.1.56}"
 R8_JAR="${R8_JAR:-$TOOLCHAIN_DIR/r8.jar}"
+DEPS_DIR="$TOOLCHAIN_DIR/dependencies"
+OKHTTP_VERSION="5.5.1"
+OKIO_VERSION="3.18.1"
+KOTLIN_STDLIB_VERSION="2.1.21"
+ANNOTATIONS_VERSION="13.0"
 
 cd "$PROJECT_DIR"
 
@@ -51,6 +56,41 @@ if [[ ! -s "$R8_JAR" ]]; then
     mv "$R8_JAR.tmp" "$R8_JAR"
 fi
 java -cp "$R8_JAR" com.android.tools.r8.R8 --version
+
+download_maven_jar() {
+    local group_path="$1"
+    local artifact="$2"
+    local version="$3"
+    local target="$DEPS_DIR/$artifact-$version.jar"
+    local base_url="https://repo.maven.apache.org/maven2/$group_path/$artifact/$version/$artifact-$version"
+    mkdir -p "$DEPS_DIR"
+    if [[ ! -s "$target" ]]; then
+        printf 'Downloading %s %s from Maven Central...\\n' "$artifact" "$version"
+        curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
+            "$base_url.jar" -o "$target.tmp"
+        curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
+            "$base_url.jar.sha256" -o "$target.sha256"
+        local expected actual
+        expected="$(tr -d '\\r\\n' < "$target.sha256" | awk '{print $1}')"
+        [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]] || fail "Invalid Maven SHA-256 metadata for $artifact."
+        actual="$(sha256sum "$target.tmp" | awk '{print $1}')"
+        [[ "${actual,,}" == "${expected,,}" ]] || fail "SHA-256 verification failed for $artifact."
+        mv "$target.tmp" "$target"
+        rm -f "$target.sha256"
+    fi
+    [[ -s "$target" ]] || fail "Dependency download is missing: $target"
+}
+
+download_maven_jar "com/squareup/okhttp3" "okhttp-jvm" "$OKHTTP_VERSION"
+download_maven_jar "com/squareup/okio" "okio-jvm" "$OKIO_VERSION"
+download_maven_jar "org/jetbrains/kotlin" "kotlin-stdlib" "$KOTLIN_STDLIB_VERSION"
+download_maven_jar "org/jetbrains" "annotations" "$ANNOTATIONS_VERSION"
+
+OKHTTP_JAR="$DEPS_DIR/okhttp-jvm-$OKHTTP_VERSION.jar"
+OKIO_JAR="$DEPS_DIR/okio-jvm-$OKIO_VERSION.jar"
+KOTLIN_STDLIB_JAR="$DEPS_DIR/kotlin-stdlib-$KOTLIN_STDLIB_VERSION.jar"
+ANNOTATIONS_JAR="$DEPS_DIR/annotations-$ANNOTATIONS_VERSION.jar"
+DEPENDENCY_CLASSPATH="$OKHTTP_JAR:$OKIO_JAR:$KOTLIN_STDLIB_JAR:$ANNOTATIONS_JAR"
 
 if [[ -z "${AIBROWSER_KEYSTORE_PASS:-}" ]]; then
     if [[ ! -t 0 ]]; then fail 'Set AIBROWSER_KEYSTORE_PASS for a non-interactive build.'; fi
@@ -84,15 +124,16 @@ printf '\n[2/5] Compile Java sources\n'
 mapfile -d '' JAVA_SOURCES < <(find "$PROJECT_DIR/src" "$GEN_DIR" -type f -name '*.java' -print0)
 [[ ${#JAVA_SOURCES[@]} -gt 0 ]] || fail 'No Java source files found.'
 javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options \
-    -classpath "$ANDROID_JAR" -d "$OBJ_DIR" "${JAVA_SOURCES[@]}"
+    -classpath "$ANDROID_JAR:$DEPENDENCY_CLASSPATH" -d "$OBJ_DIR" "${JAVA_SOURCES[@]}"
 
 printf '\n[3/5] Shrink, optimize, obfuscate and convert classes with R8\n'
 mapfile -d '' CLASS_FILES < <(find "$OBJ_DIR" -type f -name '*.class' -print0)
 [[ ${#CLASS_FILES[@]} -gt 0 ]] || fail 'Java compilation produced no class files.'
 java -Xmx1536m -cp "$R8_JAR" com.android.tools.r8.R8 \
-    --release --lib "$ANDROID_JAR" --min-api 23 \
+    --release --lib "$ANDROID_JAR" --lib "$ANNOTATIONS_JAR" --min-api 23 \
     --pg-conf "$PROJECT_DIR/proguard-rules.pro" \
-    --output "$DEX_DIR" "${CLASS_FILES[@]}"
+    --output "$DEX_DIR" "${CLASS_FILES[@]}" "$OKHTTP_JAR" "$OKIO_JAR" "$KOTLIN_STDLIB_JAR"
+bash "$PROJECT_DIR/scripts/check-r8-android-components.sh" "$R8_REPORT_DIR/mapping.txt"
 mapfile -t DEX_FILES < <(find "$DEX_DIR" -maxdepth 1 -type f -name 'classes*.dex' -print | sort)
 [[ ${#DEX_FILES[@]} -gt 0 ]] || fail 'R8 did not produce classes.dex.'
 cp -f "$R8_REPORT_DIR/mapping.txt" "$REPORT_DIR/mapping.txt" 2>/dev/null || true
