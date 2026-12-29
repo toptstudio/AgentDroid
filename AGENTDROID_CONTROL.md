@@ -9,7 +9,7 @@ There are four credentials:
 
 | Credential | Created by | Purpose | Storage |
 |---|---|---|---|
-| 12-digit control code | AgentDroid generates it, or owner enters it manually | Initial URL rendezvous only; cannot run commands | Encrypted with Android Keystore; keyed HMAC digest in D1 |
+| 12-digit control code | AgentDroid generates it, or owner enters it manually | Initial URL rendezvous only; cannot run commands | Saved as soon as complete, encrypted with Android Keystore; keyed HMAC digest in D1 |
 | 20-digit approval challenge | Cloudflare Worker, separately for each request | Owner verifies the requester session | Returned once to the requester; only keyed HMAC digest is stored in D1 |
 | 256-bit session token | Cloudflare Worker, separately for each request | Capability used by the approved requester for commands/results | Returned once to requester; SHA-256 digest stored in D1 |
 | 256-bit device token | AgentDroid app only | Authenticates phone polling, approvals and result uploads | Encrypted with Android Keystore; SHA-256 digest stored in D1 |
@@ -154,13 +154,22 @@ From bridge/cloudflare/:
 8. Copy the HTTPS Worker base URL.
 9. In AgentDroid > **Signal**, enter the Worker URL and SETUP_CODE.
 10. Generate or manually enter exactly 12 decimal digits for the control code.
-11. Tap **Pair and activate private URL**. The app generates a fresh 256-bit device token and stores both credentials encrypted with Android Keystore. D1 stores a keyed HMAC digest of the control code and a SHA-256 digest of the device token. The authenticated app then publishes a limited handset profile (manufacturer/model, Android version and app version); it does not send a hardware-unique identifier.
+11. The 12-digit code is saved immediately when the owner generates or enters a valid code, before pairing, encrypted with Android Keystore-backed AES-GCM. The separate Worker SETUP_CODE is never stored by the app. Tap **Pair and activate private URL**; the app generates a fresh 256-bit device token and stores it encrypted with the same Android Keystore-backed storage. D1 stores a keyed HMAC digest of the control code and a SHA-256 digest of the device token. The authenticated app then publishes a limited handset profile (manufacturer/model, Android version and app version); it does not send a hardware-unique identifier. The code survives normal app closes and relaunches, but cannot survive uninstall, app-data clearing, device reset or loss of the Android Keystore key. Keep a recovery copy in a secure password manager.
 12. Copy the generated /secret=12_DIGITS/ URL and share it with ChatGPT.
 13. Keep AgentDroid open in the foreground while approving and running phone-side jobs.
 
 Apply all D1 migrations in order: 0001_initial.sql, 0002_connection_approval.sql, 0003_request_history_blocklist.sql and 0004_device_profile.sql. The Worker root is intentionally a generic 404.
 
-## 9. Android polling and hosting limits
+## 9. Browser JavaScript consent
+
+- WebView JavaScript and DOM storage are disabled by default on every site.
+- To use page inspection, the local agent, crawl or phone-side Signal page commands, the owner must tap the browser's **JS OFF** control and approve JavaScript for that exact HTTPS origin.
+- Consent is held only for the current in-memory browser session and origin. Navigating to a different origin (or HTTP) disables JavaScript and DOM storage. The owner must approve the new origin separately.
+- File access, content-provider access, file-URL cross-origin access, JavaScript-created windows, mixed content, third-party cookies, debugging and native JavaScript bridges remain disabled.
+- Never enable JavaScript on a site you do not trust. Enabling site JavaScript lets the website run code with that origin's normal browser privileges; the default-off policy reduces exposure but does not make malicious pages safe.
+- Remote phone-side page commands are rejected while page JavaScript is disabled; diagnostics and log commands do not require page access.
+
+## 10. Android polling and hosting limits
 
 AgentDroid polls while its MainActivity is foregrounded, approximately every six seconds. Polling is stopped when the Activity is paused. Bring the app to the foreground for approval dialogs and phone-side commands. Android may delay or suspend periodic background jobs; do not assume the phone can be controlled continuously while the app is killed or backgrounded.
 
