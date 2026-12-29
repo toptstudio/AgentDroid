@@ -715,6 +715,10 @@ public final class MainActivity extends Activity {
                                         mainHandler.postDelayed(new Runnable() {
                                             @Override public void run() {
                                                 if (!agentRunning) return;
+                                                if (!isJavaScriptEnabledForCurrentPage()) {
+                                                    finishAgent("The agent reached a site where JavaScript is not enabled. Enable it for that HTTPS site and start a new task.");
+                                                    return;
+                                                }
                                                 PageInspector.inspect(browser, new PageInspector.Callback() {
                                                     @Override public void onResult(JSONObject fresh) {
                                                         runCloudStep(task, fresh, endpoint, model, apiKey, step + 1, result);
@@ -900,7 +904,7 @@ public final class MainActivity extends Activity {
             Button reject = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
             accept.setOnClickListener(v -> {
                 String code = verification.getText().toString().trim();
-                if (!code.matches("\\d{20}")) {
+                if (!isVerificationCode(code)) {
                     verification.setError("Enter exactly 20 digits.");
                     return;
                 }
@@ -1373,9 +1377,20 @@ public final class MainActivity extends Activity {
 
     private boolean requirePageJavaScript(String operation) {
         if (isJavaScriptEnabledForCurrentPage()) return true;
-        appendOutput(operation + " requires JavaScript to be explicitly enabled for the current HTTPS site. Tap JS OFF beside the page status, review the warning and enable it for this site.");
+        String message = operation + " requires JavaScript to be explicitly enabled for the current HTTPS site. Tap JS OFF beside the page status, review the warning and enable it for this site.";
+        appendOutput(message);
         Toast.makeText(this, "Enable JavaScript for this HTTPS site before page inspection.", Toast.LENGTH_LONG).show();
+        if (agentRunning) finishAgent(message);
         return false;
+    }
+
+    private static boolean isVerificationCode(String value) {
+        if (value == null || value.length() != 20) return false;
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (ch < '0' || ch > '9') return false;
+        }
+        return true;
     }
 
     private static String httpsOrigin(String value) {
