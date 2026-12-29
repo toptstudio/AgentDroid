@@ -9,7 +9,7 @@ There are four credentials:
 
 | Credential | Created by | Purpose | Storage |
 |---|---|---|---|
-| 12-digit control code | AgentDroid generates it, or owner enters it manually | Initial URL rendezvous only; cannot run commands | Encrypted with Android Keystore; keyed HMAC digest in D1 |
+| 12-digit control code | AgentDroid generates it, or owner enters it manually | Initial URL rendezvous only; cannot run commands | Saved as soon as complete, encrypted with Android Keystore; keyed HMAC digest in D1 |
 | 20-digit approval challenge | Cloudflare Worker, separately for each request | Owner verifies the requester session | Returned once to the requester; only keyed HMAC digest is stored in D1 |
 | 256-bit session token | Cloudflare Worker, separately for each request | Capability used by the approved requester for commands/results | Returned once to requester; SHA-256 digest stored in D1 |
 | 256-bit device token | AgentDroid app only | Authenticates phone polling, approvals and result uploads | Encrypted with Android Keystore; SHA-256 digest stored in D1 |
@@ -72,12 +72,33 @@ Use this session URL—not the original control URL—for all further operations
 | GET /session=TOKEN/command=diagnostics?request_id=UUID | Read captured browser errors. |
 | GET /session=TOKEN/command=logs?request_id=UUID | Read recent diagnostic log entries. |
 | GET /session=TOKEN/command=html?request_id=UUID | Return sanitized DOM HTML from the Android WebView. |
-| GET /session=TOKEN/command=headless_html?request_id=UUID&url=ENCODED_URL | Render a public URL in Cloudflare managed headless Chrome and return rendered HTML including head. |
-| GET /session=TOKEN/command=headless_markdown?request_id=UUID&url=ENCODED_URL | Render a public URL in managed headless Chrome and return Markdown. |
+| GET /session=TOKEN/command=headless_html?request_id=UUID&url_b64=BASE64URL_UTF8 | Render a public URL in Cloudflare managed headless Chrome and return rendered HTML including head (one-shot Quick Action). |
+| GET /session=TOKEN/command=headless_markdown?request_id=UUID&url_b64=BASE64URL_UTF8 | Render a public URL in managed headless Chrome and return Markdown (one-shot Quick Action). |
+| GET /session=TOKEN/command=headless_open?request_id=UUID&url_b64=BASE64URL_UTF8 | Open a public URL in this approved connection's persistent headless browser and return page text plus available visible button labels. |
+| GET /session=TOKEN/command=headless_snapshot?request_id=UUID | Inspect the current headless page and list its visible button labels. |
+| GET /session=TOKEN/command=headless_click?request_id=UUID&button_b64=BASE64URL_UTF8 | Click one uniquely matching visible button by its exact accessible label. |
 | GET /session=TOKEN/get=JOB_ID | Retrieve one job belonging to this approved session. |
 | GET /session=TOKEN/get=latest | Retrieve this session's latest job. Prefer an explicit job ID. |
 
 Every command requires a **new unique** request ID (UUID recommended). Use a different request ID for every new command. Reopening the same command URL with the same request ID returns the same job rather than creating a duplicate.
+
+### Headless button sequence
+
+1. Call `headless_open` once with the target page URL encoded in `url_b64`.
+2. Call `headless_snapshot` to receive the page title, visible text and available buttons.
+3. Choose one exact visible button label from that snapshot. UTF-8 encode it as unpadded Base64URL and send it in `button_b64` using `headless_click`.
+4. Read the returned post-click snapshot. Call `headless_snapshot` again when the next action needs a fresh button list.
+
+Encode both target URLs and button labels as Base64URL (UTF-8, URL-safe alphabet, no `=` padding). Use this encoder:
+
+    function toBase64Url(value) {
+      const bytes = new TextEncoder().encode(value);
+      let binary = "";
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+    }
+
+For a page at https://example.com/search?q=hello world, use `url_b64=` plus `toBase64Url("https://example.com/search?q=hello world")`. For a button labelled Continue, use `button_b64=` plus `toBase64Url("Continue")`. Base64URL is encoding, not encryption; do not put credentials, cookies or tokens in these parameters.
 
 ## 4. ChatGPT operating procedure
 
@@ -119,8 +140,11 @@ The app's approval dialog shows the source IP, raw browser User-Agent and a best
 - html
 
 ### Cloud headless commands
-- headless_html
-- headless_markdown
+- headless_html (one-shot Quick Action)
+- headless_markdown (one-shot Quick Action)
+- headless_open
+- headless_snapshot
+- headless_click
 
 No arbitrary shell, arbitrary JavaScript, native JavaScript bridge, password entry, payments, purchases, deletions, publishing, form submission, file access or unrestricted device control is exposed by ASUP.
 
@@ -131,6 +155,9 @@ The Android crawler is read-only: same-origin GET requests, at most five HTML pa
 - **html**: sanitized live DOM from the Android WebView currently open on the phone. It may reflect the phone's current logged-in browser session, so do not request sensitive page content unless the owner explicitly authorized it.
 - **headless_html**: Cloudflare Browser Run managed Chrome renders the supplied public URL and captures the rendered document, including the head section after JavaScript execution. It has a clean anonymous context and does not use Android cookies.
 - **headless_markdown**: managed Chrome renders the public URL and extracts Markdown.
+- **headless_open / headless_snapshot / headless_click**: use a Puppeteer-controlled Browser Run session scoped to one approved ASUP connection. The browser stays available for up to 15 minutes of inactivity; the ASUP approval itself still expires after 12 hours. `headless_open` creates the page and lists buttons; `headless_snapshot` lists the current page's buttons; `headless_click` requires one exact, unique, visible button label encoded as Base64URL. Opening a different hostname creates a new guarded browser session and discards the previous site's page state. Browser Run hostname guardrails limit requests to that site's host/subdomains and common CDN hostnames.
+
+The interactive command refuses ambiguous or hidden labels, disabled buttons, form buttons, submission controls and labels associated with consequential operations such as payment, purchase, delete, send, publish, authorization, approval, acceptance, rejection or account disconnection. It does not execute caller-supplied JavaScript or fill credentials. A normal-looking button can still have unexpected website behavior; inspect the page state and exercise owner judgment.
 
 These modes do not retrieve server-side source files, provide complete Chrome DevTools Protocol network captures, expose source maps, or act as an authenticated browser session.
 
@@ -140,7 +167,7 @@ Only request headless rendering for public HTTP/HTTPS destinations. Never send p
 
 ## 8. Pairing and deployment (owner only)
 
-The HTTPS API server runs on Cloudflare Workers + D1. The Android app uses a reusable Java OkHttp 5.5.1 HTTPS client with strict DNS-hostname validation (no IP-literal hosts): it negotiates HTTP/2 (h2) with ALPN when the edge supports it and falls back to HTTP/1.1 when required. Android does not expose an inbound phone port; it makes authenticated outbound HTTPS requests only. The Worker is the server and exposes the documented ASUP routes; do not invent extra routes or create a local listening service.
+The HTTPS API server runs on Cloudflare Workers + D1. The Android app uses a reusable Java OkHttp 5.5.1 HTTPS client with strict DNS-hostname validation (no IP-literal hosts): it negotiates HTTP/2 (h2) with ALPN when the edge supports it and falls back to HTTP/1.1 when required. Android does not expose an inbound phone port; it makes authenticated outbound HTTPS requests only. The Worker is the server and exposes the documented ASUP routes; do not invent extra routes or create a local listening service. The Worker uses Cloudflare Browser Run with `@cloudflare/puppeteer` 2.0.0 and Node.js compatibility for persistent headless page sessions.
 
 From bridge/cloudflare/:
 
@@ -154,13 +181,22 @@ From bridge/cloudflare/:
 8. Copy the HTTPS Worker base URL.
 9. In AgentDroid > **Signal**, enter the Worker URL and SETUP_CODE.
 10. Generate or manually enter exactly 12 decimal digits for the control code.
-11. Tap **Pair and activate private URL**. The app generates a fresh 256-bit device token and stores both credentials encrypted with Android Keystore. D1 stores a keyed HMAC digest of the control code and a SHA-256 digest of the device token. The authenticated app then publishes a limited handset profile (manufacturer/model, Android version and app version); it does not send a hardware-unique identifier.
+11. The 12-digit code is saved immediately when the owner generates or enters a valid code, before pairing, encrypted with Android Keystore-backed AES-GCM. The separate Worker SETUP_CODE is never stored by the app. Tap **Pair and activate private URL**; the app generates a fresh 256-bit device token and stores it encrypted with the same Android Keystore-backed storage. D1 stores a keyed HMAC digest of the control code and a SHA-256 digest of the device token. The authenticated app then publishes a limited handset profile (manufacturer/model, Android version and app version); it does not send a hardware-unique identifier. The code survives normal app closes and relaunches, but cannot survive uninstall, app-data clearing, device reset or loss of the Android Keystore key. Keep a recovery copy in a secure password manager.
 12. Copy the generated /secret=12_DIGITS/ URL and share it with ChatGPT.
 13. Keep AgentDroid open in the foreground while approving and running phone-side jobs.
 
-Apply all D1 migrations in order: 0001_initial.sql, 0002_connection_approval.sql, 0003_request_history_blocklist.sql and 0004_device_profile.sql. The Worker root is intentionally a generic 404.
+Apply all D1 migrations in order: 0001_initial.sql, 0002_connection_approval.sql, 0003_request_history_blocklist.sql, 0004_device_profile.sql and 0005_headless_browser_sessions.sql. The Worker root is intentionally a generic 404. The Wrangler configuration enables the `nodejs_compat` compatibility flag required by the Puppeteer session workflow.
 
-## 9. Android polling and hosting limits
+## 9. Browser JavaScript consent
+
+- WebView JavaScript and DOM storage are disabled by default on every site.
+- To use page inspection, the local agent, crawl or phone-side Signal page commands, the owner must tap the browser's **JS OFF** control and approve JavaScript for that exact HTTPS origin.
+- Consent is held only for the current in-memory browser session and origin. Navigating to a different origin (or HTTP) disables JavaScript and DOM storage. The owner must approve the new origin separately.
+- File access, content-provider access, file-URL cross-origin access, JavaScript-created windows, mixed content, third-party cookies, debugging and native JavaScript bridges remain disabled.
+- Never enable JavaScript on a site you do not trust. Enabling site JavaScript lets the website run code with that origin's normal browser privileges; the default-off policy reduces exposure but does not make malicious pages safe.
+- Remote phone-side page commands are rejected while page JavaScript is disabled; diagnostics and log commands do not require page access.
+
+## 10. Android polling and hosting limits
 
 AgentDroid polls while its MainActivity is foregrounded, approximately every six seconds. Polling is stopped when the Activity is paused. Bring the app to the foreground for approval dialogs and phone-side commands. Android may delay or suspend periodic background jobs; do not assume the phone can be controlled continuously while the app is killed or backgrounded.
 

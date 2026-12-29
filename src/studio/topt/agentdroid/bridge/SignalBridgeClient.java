@@ -171,19 +171,44 @@ public final class SignalBridgeClient {
 
     public static String normalizeBaseUrl(String value) {
         if (value == null) return null;
-        String base = value.trim().replaceAll("/+$", "");
+        String base = stripTrailingSlashes(value.trim());
+        if (base.isEmpty() || base.length() > 2048) return null;
         try {
             java.net.URI uri = new java.net.URI(base);
             String host = uri.getHost();
-            String hostPattern = "(?i)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+";
-            if (!"https".equalsIgnoreCase(uri.getScheme()) || host == null
-                    || !host.matches(hostPattern) || uri.getPort() != -1 && uri.getPort() != 443
+            if (!"https".equalsIgnoreCase(uri.getScheme()) || !isDnsHostname(host)
+                    || (uri.getPort() != -1 && uri.getPort() != 443)
                     || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null
                     || (uri.getPath() != null && !uri.getPath().isEmpty() && !"/".equals(uri.getPath()))) return null;
-            return uri.toASCIIString().replaceAll("/+$", "");
+            return stripTrailingSlashes(uri.toASCIIString());
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private static String stripTrailingSlashes(String value) {
+        int end = value.length();
+        while (end > 0 && value.charAt(end - 1) == '/') end--;
+        return end == value.length() ? value : value.substring(0, end);
+    }
+
+    private static boolean isDnsHostname(String host) {
+        if (host == null || host.length() < 4 || host.length() > 253 || host.indexOf('.') < 1) return false;
+        int labelStart = 0;
+        for (int i = 0; i <= host.length(); i++) {
+            if (i == host.length() || host.charAt(i) == '.') {
+                int length = i - labelStart;
+                if (length < 1 || length > 63 || host.charAt(labelStart) == '-'
+                        || host.charAt(i - 1) == '-') return false;
+                if (i == host.length() && length < 2) return false;
+                labelStart = i + 1;
+                continue;
+            }
+            char ch = host.charAt(i);
+            if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+                    || (ch >= '0' && ch <= '9') || ch == '-')) return false;
+        }
+        return true;
     }
 
     private static String readBody(Response response) throws Exception {

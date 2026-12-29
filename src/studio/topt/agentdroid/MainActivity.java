@@ -47,8 +47,6 @@ import org.json.JSONObject;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -87,6 +85,8 @@ public final class MainActivity extends Activity {
     private EditText addressInput;
     private EditText taskInput;
     private TextView pageStatus;
+    private Button javascriptToggle;
+    private String javascriptAllowedOrigin = "";
     private TextView agentStatus;
     private TextView agentOutput;
     private ProgressBar pageProgress;
@@ -250,14 +250,23 @@ public final class MainActivity extends Activity {
         pageProgress.setBackgroundColor(colorBorder());
         pane.addView(pageProgress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
 
+        LinearLayout statusBar = new LinearLayout(this);
+        statusBar.setOrientation(LinearLayout.HORIZONTAL);
+        statusBar.setGravity(Gravity.CENTER_VERTICAL);
+        statusBar.setBackgroundColor(colorSurface());
         pageStatus = new TextView(this);
         pageStatus.setText("Starting browser…");
         pageStatus.setTextSize(10);
         pageStatus.setTextColor(colorTextSecondary());
         pageStatus.setSingleLine(true);
-        pageStatus.setPadding(dp(12), dp(4), dp(12), dp(4));
-        pageStatus.setBackgroundColor(colorSurface());
-        pane.addView(pageStatus, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
+        pageStatus.setPadding(dp(12), dp(4), dp(4), dp(4));
+        statusBar.addView(pageStatus, new LinearLayout.LayoutParams(0, dp(32), 1f));
+        javascriptToggle = smallButton("JS OFF", false);
+        javascriptToggle.setOnClickListener(v -> togglePageJavaScript());
+        LinearLayout.LayoutParams jsParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30));
+        jsParams.rightMargin = dp(6);
+        statusBar.addView(javascriptToggle, jsParams);
+        pane.addView(statusBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
 
         browser = new WebView(this);
         browser.setBackgroundColor(colorSurface());
@@ -346,8 +355,8 @@ public final class MainActivity extends Activity {
 
     private void configureBrowser() {
         WebSettings settings = browser.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
+        settings.setJavaScriptEnabled(false);
+        settings.setDomStorageEnabled(false);
         settings.setDatabaseEnabled(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
@@ -367,16 +376,21 @@ public final class MainActivity extends Activity {
         browser.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                String scheme = uri.getScheme();
-                return !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme));
+                String scheme = uri == null ? null : uri.getScheme();
+                if (!("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) return true;
+                disableJavaScriptForDifferentOrigin(uri.toString());
+                return false;
             }
 
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return url == null || !(url.matches("(?i)^https?://.*"));
+                if (!AgentActionExecutor.hasHttpScheme(url)) return true;
+                disableJavaScriptForDifferentOrigin(url);
+                return false;
             }
 
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 currentUrl = url;
+                disableJavaScriptForDifferentOrigin(url);
                 pageStatus.setText("Loading  ·  " + shortUrl(url));
                 pageProgress.setVisibility(View.VISIBLE);
                 pageProgress.setProgress(8);
@@ -385,9 +399,13 @@ public final class MainActivity extends Activity {
             @Override public void onPageFinished(WebView view, String url) {
                 currentUrl = url;
                 if (!addressInput.hasFocus()) addressInput.setText(url);
-                pageStatus.setText("Ready  ·  " + shortUrl(url));
                 pageProgress.setProgress(100);
                 pageProgress.setVisibility(View.INVISIBLE);
+                if (!isJavaScriptEnabledForCurrentPage()) {
+                    pageStatus.setText("Ready · JavaScript off");
+                    return;
+                }
+                pageStatus.setText("Ready  ·  " + shortUrl(url));
                 PageInspector.inspect(browser, new PageInspector.Callback() {
                     @Override public void onResult(JSONObject page) {
                         pageStatus.setText(page.optString("title", "Page ready") + "  ·  " + shortUrl(page.optString("url", currentUrl)));
@@ -441,8 +459,8 @@ public final class MainActivity extends Activity {
     private void loadAddress() {
         String entered = addressInput.getText().toString().trim();
         if (entered.isEmpty()) return;
-        String target = entered.matches("(?i)^https?://.*") ? entered :
-                (entered.matches("(?i)^[a-z0-9.-]+\\.[a-z]{2,}(:[0-9]+)?(/.*)?$") ? "https://" + entered :
+        String target = AgentActionExecutor.hasHttpScheme(entered) ? entered :
+                (AgentActionExecutor.looksLikeWebAddress(entered) ? "https://" + entered :
                         "https://www.google.com/search?q=" + Uri.encode(entered));
         navigate(target);
         hideKeyboard(addressInput);
@@ -455,13 +473,14 @@ public final class MainActivity extends Activity {
             appendOutput("Navigation blocked: enter a valid HTTP or HTTPS address.");
             return;
         }
+        disableJavaScriptForDifferentOrigin(safe);
         currentUrl = safe;
         addressInput.setText(safe);
         browser.loadUrl(safe);
     }
 
     private void inspectCurrentPage(final boolean showOutput) {
-        if (browser == null) return;
+        if (browser == null || !requirePageJavaScript("Inspect")) return;
         setStatus("INSPECTING PAGE…");
         PageInspector.inspect(browser, new PageInspector.Callback() {
             @Override public void onResult(JSONObject page) {
@@ -481,7 +500,7 @@ public final class MainActivity extends Activity {
     }
 
     private void runLocalAudit() {
-        if (agentRunning) return;
+        if (agentRunning || !requirePageJavaScript("Audit")) return;
         setStatus("RUNNING ON DEVICE…");
         PageInspector.inspect(browser, new PageInspector.Callback() {
             @Override public void onResult(JSONObject page) {
@@ -496,11 +515,12 @@ public final class MainActivity extends Activity {
     }
 
     private void runLocalCrawl() {
-        if (agentRunning) return;
+        if (agentRunning || !requirePageJavaScript("Crawl")) return;
         startLocalCrawl();
     }
 
     private void startLocalCrawl() {
+        if (!requirePageJavaScript("Crawl")) return;
         agentRunning = true;
         runButton.setText("Stop");
         setStatus("CRAWLING SAME-SITE PAGES…");
@@ -518,6 +538,7 @@ public final class MainActivity extends Activity {
     }
 
     private void runTask() {
+        if (!requirePageJavaScript("Agent tasks")) return;
         String task = taskInput.getText().toString().trim();
         if (task.isEmpty()) {
             appendOutput("Enter a task first.");
@@ -553,12 +574,14 @@ public final class MainActivity extends Activity {
 
     private void executeLocalTask(String task, JSONObject page) {
         String lower = task.toLowerCase(Locale.ROOT);
-        if (lower.matches(".*\\b(back|go back|previous page)\\b.*")) {
+        if (containsWholePhrase(lower, "back") || containsWholePhrase(lower, "go back")
+                || containsWholePhrase(lower, "previous page")) {
             if (browser.canGoBack()) browser.goBack();
             finishAgent("Local action completed: navigated back.");
             return;
         }
-        if (lower.matches(".*\\b(forward|go forward|next page)\\b.*")) {
+        if (containsWholePhrase(lower, "forward") || containsWholePhrase(lower, "go forward")
+                || containsWholePhrase(lower, "next page")) {
             if (browser.canGoForward()) browser.goForward();
             finishAgent("Local action completed: navigated forward.");
             return;
@@ -588,10 +611,9 @@ public final class MainActivity extends Activity {
             finishAgent("Local page inspection completed. Review the detected findings above.");
             return;
         }
-        Matcher urlMatcher = Pattern.compile("(?i)(https?://\\S+|(?:www\\.)?[a-z0-9.-]+\\.[a-z]{2,}(?:/[^\\s]*)?)").matcher(task);
-        if (urlMatcher.find()) {
-            String target = urlMatcher.group().replaceAll("[),.;]+$", "");
-            String safe = AgentActionExecutor.safeWebUrl(target);
+        String urlCandidate = findFirstUrlCandidate(task);
+        if (urlCandidate != null) {
+            String safe = AgentActionExecutor.safeWebUrl(urlCandidate);
             if (safe != null) {
                 navigate(safe);
                 finishAgent("Opened " + safe);
@@ -613,6 +635,7 @@ public final class MainActivity extends Activity {
                               final String model, final String apiKey, final int step,
                               final String previousActionResult) {
         if (!agentRunning) return;
+        if (!requirePageJavaScript("Cloud agent tasks")) return;
         if (step >= 7) {
             finishAgent("Stopped after seven tool steps to prevent an unbounded automation loop. Review the page and run another task as needed.");
             return;
@@ -692,6 +715,10 @@ public final class MainActivity extends Activity {
                                         mainHandler.postDelayed(new Runnable() {
                                             @Override public void run() {
                                                 if (!agentRunning) return;
+                                                if (!isJavaScriptEnabledForCurrentPage()) {
+                                                    finishAgent("The agent reached a site where JavaScript is not enabled. Enable it for that HTTPS site and start a new task.");
+                                                    return;
+                                                }
                                                 PageInspector.inspect(browser, new PageInspector.Callback() {
                                                     @Override public void onResult(JSONObject fresh) {
                                                         runCloudStep(task, fresh, endpoint, model, apiKey, step + 1, result);
@@ -877,7 +904,7 @@ public final class MainActivity extends Activity {
             Button reject = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
             accept.setOnClickListener(v -> {
                 String code = verification.getText().toString().trim();
-                if (!code.matches("\\d{20}")) {
+                if (!isVerificationCode(code)) {
                     verification.setError("Enter exactly 20 digits.");
                     return;
                 }
@@ -941,6 +968,13 @@ public final class MainActivity extends Activity {
         signalJobActive = true;
         setStatus("REMOTE SIGNAL · " + command.toUpperCase(Locale.ROOT));
         appendOutput("REMOTE COMMAND · " + command + " · " + jobId);
+        boolean needsPageAccess = "crawl".equals(command) || "inspect".equals(command)
+                || "audit".equals(command) || "html".equals(command);
+        if (needsPageAccess && !isJavaScriptEnabledForCurrentPage()) {
+            postSignalResult(jobId, false, new JSONObject(),
+                    "Page access is disabled until the device owner enables JavaScript for this HTTPS site.");
+            return;
+        }
         if ("diagnostics".equals(command) || "logs".equals(command)) {
             JSONArray events = new JSONArray();
             for (String event : diagnosticLog.snapshot()) events.put(event);
@@ -1292,9 +1326,134 @@ public final class MainActivity extends Activity {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 
+    private void togglePageJavaScript() {
+        if (isJavaScriptEnabledForCurrentPage()) {
+            javascriptAllowedOrigin = "";
+            applyPageJavaScriptPolicy();
+            if (browser != null) browser.reload();
+            pageStatus.setText("JavaScript disabled for this site.");
+            return;
+        }
+        final String origin = httpsOrigin(currentUrl);
+        if (origin.isEmpty()) {
+            Toast.makeText(this, "JavaScript can only be enabled for an HTTPS website.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Enable JavaScript for this site?")
+                .setMessage("Website scripts will run with this page's browser permissions. Enable only for a site you trust. App file access stays disabled, no native JavaScript bridge is exposed, and JavaScript will turn off when you leave this HTTPS origin.")
+                .setPositiveButton("Enable for this site", (dialog, which) -> {
+                    javascriptAllowedOrigin = origin;
+                    applyPageJavaScriptPolicy();
+                    if (browser != null) browser.reload();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void applyPageJavaScriptPolicy() {
+        boolean enabled = browser != null && !javascriptAllowedOrigin.isEmpty()
+                && javascriptAllowedOrigin.equals(httpsOrigin(currentUrl));
+        if (browser != null) {
+            WebSettings settings = browser.getSettings();
+            settings.setJavaScriptEnabled(enabled);
+            settings.setDomStorageEnabled(enabled);
+        }
+        if (javascriptToggle != null) javascriptToggle.setText(enabled ? "JS ON" : "JS OFF");
+    }
+
+    private void disableJavaScriptForDifferentOrigin(String targetUrl) {
+        if (!javascriptAllowedOrigin.isEmpty()
+                && !javascriptAllowedOrigin.equals(httpsOrigin(targetUrl))) {
+            javascriptAllowedOrigin = "";
+            applyPageJavaScriptPolicy();
+        }
+    }
+
+    private boolean isJavaScriptEnabledForCurrentPage() {
+        return browser != null && !javascriptAllowedOrigin.isEmpty()
+                && javascriptAllowedOrigin.equals(httpsOrigin(currentUrl));
+    }
+
+    private boolean requirePageJavaScript(String operation) {
+        if (isJavaScriptEnabledForCurrentPage()) return true;
+        String message = operation + " requires JavaScript to be explicitly enabled for the current HTTPS site. Tap JS OFF beside the page status, review the warning and enable it for this site.";
+        appendOutput(message);
+        Toast.makeText(this, "Enable JavaScript for this HTTPS site before page inspection.", Toast.LENGTH_LONG).show();
+        if (agentRunning) finishAgent(message);
+        return false;
+    }
+
+    private static boolean isVerificationCode(String value) {
+        if (value == null || value.length() != 20) return false;
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (ch < '0' || ch > '9') return false;
+        }
+        return true;
+    }
+
+    private static String httpsOrigin(String value) {
+        if (value == null || value.length() > 2048) return "";
+        try {
+            Uri uri = Uri.parse(value);
+            String scheme = uri.getScheme();
+            String host = uri.getHost();
+            if (!"https".equalsIgnoreCase(scheme) || host == null || host.isEmpty()
+                    || uri.getUserInfo() != null) return "";
+            int port = uri.getPort();
+            return "https://" + host.toLowerCase(Locale.ROOT)
+                    + (port == -1 || port == 443 ? "" : ":" + port);
+        } catch (RuntimeException ignored) {
+            return "";
+        }
+    }
+
+    private static boolean containsWholePhrase(String text, String phrase) {
+        if (text == null || phrase == null || phrase.isEmpty()) return false;
+        int from = 0;
+        while (from <= text.length() - phrase.length()) {
+            int index = text.indexOf(phrase, from);
+            if (index < 0) return false;
+            int end = index + phrase.length();
+            boolean leftBoundary = index == 0 || !isWordCharacter(text.charAt(index - 1));
+            boolean rightBoundary = end == text.length() || !isWordCharacter(text.charAt(end));
+            if (leftBoundary && rightBoundary) return true;
+            from = index + 1;
+        }
+        return false;
+    }
+
+    private static boolean isWordCharacter(char value) {
+        return (value >= 'a' && value <= 'z') || (value >= '0' && value <= '9') || value == '_';
+    }
+
+    private static String findFirstUrlCandidate(String task) {
+        if (task == null || task.length() > 4096) return null;
+        int index = 0;
+        while (index < task.length()) {
+            while (index < task.length() && Character.isWhitespace(task.charAt(index))) index++;
+            int start = index;
+            while (index < task.length() && !Character.isWhitespace(task.charAt(index))) index++;
+            if (start == index) continue;
+            String candidate = task.substring(start, index);
+            while (!candidate.isEmpty() && "([{<\\\"'".indexOf(candidate.charAt(0)) >= 0) {
+                candidate = candidate.substring(1);
+            }
+            while (!candidate.isEmpty() && "),.;!?]}>\\\"'".indexOf(candidate.charAt(candidate.length() - 1)) >= 0) {
+                candidate = candidate.substring(0, candidate.length() - 1);
+            }
+            if (candidate.length() <= 2048
+                    && (AgentActionExecutor.hasHttpScheme(candidate)
+                    || AgentActionExecutor.looksLikeWebAddress(candidate))) return candidate;
+        }
+        return null;
+    }
+
     private String shortUrl(String url) {
         if (url == null) return "";
-        String value = url.replaceFirst("^https?://", "");
+        int schemeEnd = url.indexOf("://");
+        String value = schemeEnd >= 0 ? url.substring(schemeEnd + 3) : url;
         return value.length() > 68 ? value.substring(0, 65) + "…" : value;
     }
 

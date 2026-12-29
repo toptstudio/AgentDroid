@@ -109,10 +109,15 @@ public final class AgentActionExecutor {
         String value = input.trim();
         if (value.isEmpty() || value.length() > 2048) return null;
         for (int i = 0; i < value.length(); i++) {
-            if (Character.isISOControl(value.charAt(i))) return null;
+            char ch = value.charAt(i);
+            if (Character.isISOControl(ch) || Character.isWhitespace(ch)) return null;
         }
-        if (!value.matches("(?i)^https?://.*")) {
-            if (!value.matches("(?i)^[a-z0-9.-]+(:[0-9]+)?(/[^\\s]*)?(\\?[^\\s]*)?(#[^\\s]*)?$")) return null;
+        if (!hasHttpScheme(value)) {
+            if (value.indexOf("://") >= 0) return null;
+            Uri candidate = Uri.parse("https://" + value);
+            String candidateHost = candidate.getHost();
+            if (!isDnsHostname(candidateHost) || candidate.getUserInfo() != null
+                    || candidate.getPort() < -1 || candidate.getPort() > 65535) return null;
             value = "https://" + value;
         }
         try {
@@ -126,6 +131,41 @@ public final class AgentActionExecutor {
         } catch (Exception ignored) {
             return null;
         }
+    }
+
+    public static boolean hasHttpScheme(String value) {
+        return value != null && (value.regionMatches(true, 0, "http://", 0, 7)
+                || value.regionMatches(true, 0, "https://", 0, 8));
+    }
+
+    public static boolean looksLikeWebAddress(String value) {
+        if (value == null || value.isEmpty() || value.length() > 2048) return false;
+        String candidate = "https://" + value;
+        for (int i = 0; i < candidate.length(); i++) {
+            if (Character.isISOControl(candidate.charAt(i)) || Character.isWhitespace(candidate.charAt(i))) return false;
+        }
+        Uri uri = Uri.parse(candidate);
+        return isDnsHostname(uri.getHost()) && uri.getUserInfo() == null
+                && uri.getPort() >= -1 && uri.getPort() <= 65535;
+    }
+
+    private static boolean isDnsHostname(String host) {
+        if (host == null || host.length() < 4 || host.length() > 253 || host.indexOf('.') < 1) return false;
+        int labelStart = 0;
+        for (int i = 0; i <= host.length(); i++) {
+            if (i == host.length() || host.charAt(i) == '.') {
+                int length = i - labelStart;
+                if (length < 1 || length > 63 || host.charAt(labelStart) == '-'
+                        || host.charAt(i - 1) == '-') return false;
+                if (i == host.length() && length < 2) return false;
+                labelStart = i + 1;
+                continue;
+            }
+            char ch = host.charAt(i);
+            if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+                    || (ch >= '0' && ch <= '9') || ch == '-')) return false;
+        }
+        return true;
     }
 
     private static void evaluateResult(WebView browser, String script, final Callback callback) {

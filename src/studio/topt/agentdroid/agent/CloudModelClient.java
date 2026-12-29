@@ -31,7 +31,7 @@ public final class CloudModelClient {
             @Override public void run() {
                 HttpURLConnection connection = null;
                 try {
-                    String endpoint = baseUrl.trim().replaceAll("/+$", "");
+                    String endpoint = stripTrailingSlashes(baseUrl.trim());
                     URL base = new URL(endpoint);
                     String host = base.getHost();
                     boolean https = "https".equalsIgnoreCase(base.getProtocol());
@@ -92,6 +92,12 @@ public final class CloudModelClient {
                 }
             }
         });
+    }
+
+    private static String stripTrailingSlashes(String value) {
+        int end = value.length();
+        while (end > 0 && value.charAt(end - 1) == '/') end--;
+        return end == value.length() ? value : value.substring(0, end);
     }
 
     private static String stripEndpointSuffix(String endpoint) {
