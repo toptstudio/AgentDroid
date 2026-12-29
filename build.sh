@@ -128,10 +128,46 @@ javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options \
 
 printf '\n[3/5] Shrink, optimize, obfuscate and convert classes with R8\n'
 mapfile -d '' CLASS_FILES < <(find "$OBJ_DIR" -type f -name '*.class' -print0)
-[[ ${#CLASS_FILES[@]} -gt 0 ]] || fail 'Java compilation produced no class files.'
+[[ \${#CLASS_FILES[@]} -gt 0 ]] || fail 'Java compilation produced no class files.'
+
+# The custom R8 invocation must apply consumer rules normally merged automatically by Android Gradle Plugin.
+MERGED_PROGUARD="$GEN_DIR/merged-proguard-rules.pro"
+LIB_RESOURCES_DIR="$GEN_DIR/library-resources"
+cat "$PROJECT_DIR/proguard-rules.pro" > "$MERGED_PROGUARD"
+mkdir -p "$LIB_RESOURCES_DIR"
+
+for library_jar in "$OKHTTP_JAR" "$OKIO_JAR" "$KOTLIN_STDLIB_JAR"; do
+    while IFS= read -r entry; do
+        [[ -n "$entry" && "$entry" != */ ]] || continue
+        case "$entry" in
+            *.class|META-INF/MANIFEST.MF|META-INF/*.SF|META-INF/*.RSA|META-INF/*.DSA|META-INF/*.EC)
+                continue
+                ;;
+            META-INF/proguard/*.pro)
+                printf '\n# Consumer rules from %s:%s\n' "$(basename "$library_jar")" "$entry" >> "$MERGED_PROGUARD"
+                unzip -p "$library_jar" "$entry" >> "$MERGED_PROGUARD"
+                printf '\n' >> "$MERGED_PROGUARD"
+                continue
+                ;;
+        esac
+        case "/$entry/" in
+            *"/../"*|*"/./"*) fail "Unsafe path in pinned dependency archive: $entry" ;;
+        esac
+        destination="$LIB_RESOURCES_DIR/$entry"
+        mkdir -p "$(dirname -- "$destination")"
+        unzip -p "$library_jar" "$entry" > "$destination"
+    done < <(unzip -Z1 "$library_jar")
+done
+
+grep -Fq 'okhttp3.internal.publicsuffix.PublicSuffixDatabase' "$MERGED_PROGUARD" \\
+    || fail 'OkHttp consumer rules were not found; refusing an unsafe minified build.'
+PUBLIC_SUFFIX_RESOURCE="$(find "$LIB_RESOURCES_DIR/okhttp3/internal/publicsuffix" -maxdepth 1 -type f -name '*.gz' -print -quit 2>/dev/null || true)"
+[[ -n "$PUBLIC_SUFFIX_RESOURCE" && -s "$PUBLIC_SUFFIX_RESOURCE" ]] \\
+    || fail 'OkHttp public suffix data was not packaged from the pinned dependency.'
+printf '\n-printconfiguration %s\n' "$R8_REPORT_DIR/merged-proguard-config.txt" >> "$MERGED_PROGUARD"
 java -Xmx1536m -cp "$R8_JAR" com.android.tools.r8.R8 \
     --release --lib "$ANDROID_JAR" --lib "$ANNOTATIONS_JAR" --min-api 23 \
-    --pg-conf "$PROJECT_DIR/proguard-rules.pro" \
+    --pg-conf "$MERGED_PROGUARD" \
     --output "$DEX_DIR" "${CLASS_FILES[@]}" "$OKHTTP_JAR" "$OKIO_JAR" "$KOTLIN_STDLIB_JAR"
 bash "$PROJECT_DIR/scripts/check-r8-android-components.sh" "$R8_REPORT_DIR/mapping.txt"
 mapfile -t DEX_FILES < <(find "$DEX_DIR" -maxdepth 1 -type f -name 'classes*.dex' -print | sort)
@@ -145,6 +181,39 @@ cp "$BIN_DIR/resources.apk" "$UNSIGNED_APK"
 for dex_file in "${DEX_FILES[@]}"; do
     (cd "$DEX_DIR" && zip -q "$UNSIGNED_APK" "$(basename -- "$dex_file")")
 done
+(cd "$LIB_RESOURCES_DIR" && zip -qr "$UNSIGNED_APK" .)
+unzip -Z1 "$UNSIGNED_APK" | grep -Eq '^okhttp3/internal/publicsuffix/[^/]+[.]gz"$APKSIGNER" sign --ks "$KEYSTORE" --ks-type PKCS12 \
+    --ks-pass env:AIBROWSER_KEYSTORE_PASS --key-pass env:AIBROWSER_KEYSTORE_PASS \
+    --ks-key-alias "$KEY_ALIAS" --out "$TARGET_APK" "$UNSIGNED_APK"
+
+printf '\n[5/5] Verify manifest, DEX, APK integrity and signature\n'
+BADGING="$BIN_DIR/apk-badging.txt"
+"$AAPT2" dump badging "$TARGET_APK" > "$BADGING"
+grep -Fq "package: name='$APP_ID'" "$BADGING" || fail 'APK package name does not match AgentDroid.'
+grep -Fq "versionCode='$APP_VERSION_CODE' versionName='$APP_VERSION_NAME'" "$BADGING" || fail 'APK version metadata does not match the requested version.'
+grep -Fq "minSdkVersion:'23'" "$BADGING" || fail 'APK minSdkVersion is not 23.'
+grep -Fq "targetSdkVersion:'$ANDROID_API_LEVEL'" "$BADGING" || fail 'APK targetSdkVersion does not match the Android SDK target.'
+unzip -Z1 "$TARGET_APK" | grep -Eq '^classes[0-9]*[.]dex$' || fail 'No DEX bytecode was found in the APK.'
+unzip -t "$TARGET_APK" >/dev/null || fail 'APK ZIP integrity verification failed.'
+"$APKSIGNER" verify --verbose --print-certs "$TARGET_APK" > "$OUTPUT_DIR/SIGNATURE-VERIFICATION.txt"
+sha256sum "$TARGET_APK" > "$OUTPUT_DIR/SHA256SUMS.txt"
+{
+    printf 'Application: AgentDroid\n'
+    printf 'Package: %s\n' "$APP_ID"
+    printf 'Version: %s\n' "$APP_VERSION_NAME"
+    printf 'Version code: %s\n' "$APP_VERSION_CODE"
+    printf 'Minimum Android: API 23\n'
+    printf 'Target Android: API %s\n' "$ANDROID_API_LEVEL"
+    printf 'R8 version: %s\n' "$(java -cp "$R8_JAR" com.android.tools.r8.R8 --version | head -n 1)"
+    printf 'APK: %s\n' "$TARGET_APK"
+    printf 'SHA-256: %s\n' "$(cut -d ' ' -f 1 "$OUTPUT_DIR/SHA256SUMS.txt")"
+} > "$OUTPUT_DIR/build-info.txt"
+
+printf '\nBUILD SUCCESS\nAPK: %s\n' "$TARGET_APK"
+printf 'APK SHA-256: %s\n' "$(cut -d ' ' -f 1 "$OUTPUT_DIR/SHA256SUMS.txt")"
+printf '\nBack up the signing keystore and password. Future updates require the same signing identity.\n'
+ \\
+    || fail 'OkHttp public suffix data is missing from the APK.'
 "$APKSIGNER" sign --ks "$KEYSTORE" --ks-type PKCS12 \
     --ks-pass env:AIBROWSER_KEYSTORE_PASS --key-pass env:AIBROWSER_KEYSTORE_PASS \
     --ks-key-alias "$KEY_ALIAS" --out "$TARGET_APK" "$UNSIGNED_APK"
