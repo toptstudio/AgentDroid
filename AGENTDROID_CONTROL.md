@@ -72,12 +72,33 @@ Use this session URL—not the original control URL—for all further operations
 | GET /session=TOKEN/command=diagnostics?request_id=UUID | Read captured browser errors. |
 | GET /session=TOKEN/command=logs?request_id=UUID | Read recent diagnostic log entries. |
 | GET /session=TOKEN/command=html?request_id=UUID | Return sanitized DOM HTML from the Android WebView. |
-| GET /session=TOKEN/command=headless_html?request_id=UUID&url=ENCODED_URL | Render a public URL in Cloudflare managed headless Chrome and return rendered HTML including head. |
-| GET /session=TOKEN/command=headless_markdown?request_id=UUID&url=ENCODED_URL | Render a public URL in managed headless Chrome and return Markdown. |
+| GET /session=TOKEN/command=headless_html?request_id=UUID&url_b64=BASE64URL_UTF8 | Render a public URL in Cloudflare managed headless Chrome and return rendered HTML including head (one-shot Quick Action). |
+| GET /session=TOKEN/command=headless_markdown?request_id=UUID&url_b64=BASE64URL_UTF8 | Render a public URL in managed headless Chrome and return Markdown (one-shot Quick Action). |
+| GET /session=TOKEN/command=headless_open?request_id=UUID&url_b64=BASE64URL_UTF8 | Open a public URL in this approved connection's persistent headless browser and return page text plus available visible button labels. |
+| GET /session=TOKEN/command=headless_snapshot?request_id=UUID | Inspect the current headless page and list its visible button labels. |
+| GET /session=TOKEN/command=headless_click?request_id=UUID&button_b64=BASE64URL_UTF8 | Click one uniquely matching visible button by its exact accessible label. |
 | GET /session=TOKEN/get=JOB_ID | Retrieve one job belonging to this approved session. |
 | GET /session=TOKEN/get=latest | Retrieve this session's latest job. Prefer an explicit job ID. |
 
 Every command requires a **new unique** request ID (UUID recommended). Use a different request ID for every new command. Reopening the same command URL with the same request ID returns the same job rather than creating a duplicate.
+
+### Headless button sequence
+
+1. Call `headless_open` once with the target page URL encoded in `url_b64`.
+2. Call `headless_snapshot` to receive the page title, visible text and available buttons.
+3. Choose one exact visible button label from that snapshot. UTF-8 encode it as unpadded Base64URL and send it in `button_b64` using `headless_click`.
+4. Read the returned post-click snapshot. Call `headless_snapshot` again when the next action needs a fresh button list.
+
+Encode both target URLs and button labels as Base64URL (UTF-8, URL-safe alphabet, no `=` padding). Use this encoder:
+
+    function toBase64Url(value) {
+      const bytes = new TextEncoder().encode(value);
+      let binary = "";
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+    }
+
+For a page at https://example.com/search?q=hello world, use `url_b64=` plus `toBase64Url("https://example.com/search?q=hello world")`. For a button labelled Continue, use `button_b64=` plus `toBase64Url("Continue")`. Base64URL is encoding, not encryption; do not put credentials, cookies or tokens in these parameters.
 
 ## 4. ChatGPT operating procedure
 
@@ -119,8 +140,11 @@ The app's approval dialog shows the source IP, raw browser User-Agent and a best
 - html
 
 ### Cloud headless commands
-- headless_html
-- headless_markdown
+- headless_html (one-shot Quick Action)
+- headless_markdown (one-shot Quick Action)
+- headless_open
+- headless_snapshot
+- headless_click
 
 No arbitrary shell, arbitrary JavaScript, native JavaScript bridge, password entry, payments, purchases, deletions, publishing, form submission, file access or unrestricted device control is exposed by ASUP.
 
@@ -131,6 +155,9 @@ The Android crawler is read-only: same-origin GET requests, at most five HTML pa
 - **html**: sanitized live DOM from the Android WebView currently open on the phone. It may reflect the phone's current logged-in browser session, so do not request sensitive page content unless the owner explicitly authorized it.
 - **headless_html**: Cloudflare Browser Run managed Chrome renders the supplied public URL and captures the rendered document, including the head section after JavaScript execution. It has a clean anonymous context and does not use Android cookies.
 - **headless_markdown**: managed Chrome renders the public URL and extracts Markdown.
+- **headless_open / headless_snapshot / headless_click**: use a Puppeteer-controlled Browser Run session scoped to one approved ASUP connection. The browser stays available for up to 15 minutes of inactivity; the ASUP approval itself still expires after 12 hours. `headless_open` creates the page and lists buttons; `headless_snapshot` lists the current page's buttons; `headless_click` requires one exact, unique, visible button label encoded as Base64URL. Opening a different hostname creates a new guarded browser session and discards the previous site's page state. Browser Run hostname guardrails limit requests to that site's host/subdomains and common CDN hostnames.
+
+The interactive command refuses ambiguous or hidden labels, disabled buttons, form buttons, submission controls and labels associated with consequential operations such as payment, purchase, delete, send, publish, authorization, approval, acceptance, rejection or account disconnection. It does not execute caller-supplied JavaScript or fill credentials. A normal-looking button can still have unexpected website behavior; inspect the page state and exercise owner judgment.
 
 These modes do not retrieve server-side source files, provide complete Chrome DevTools Protocol network captures, expose source maps, or act as an authenticated browser session.
 
@@ -140,7 +167,7 @@ Only request headless rendering for public HTTP/HTTPS destinations. Never send p
 
 ## 8. Pairing and deployment (owner only)
 
-The HTTPS API server runs on Cloudflare Workers + D1. The Android app uses a reusable Java OkHttp 5.5.1 HTTPS client with strict DNS-hostname validation (no IP-literal hosts): it negotiates HTTP/2 (h2) with ALPN when the edge supports it and falls back to HTTP/1.1 when required. Android does not expose an inbound phone port; it makes authenticated outbound HTTPS requests only. The Worker is the server and exposes the documented ASUP routes; do not invent extra routes or create a local listening service.
+The HTTPS API server runs on Cloudflare Workers + D1. The Android app uses a reusable Java OkHttp 5.5.1 HTTPS client with strict DNS-hostname validation (no IP-literal hosts): it negotiates HTTP/2 (h2) with ALPN when the edge supports it and falls back to HTTP/1.1 when required. Android does not expose an inbound phone port; it makes authenticated outbound HTTPS requests only. The Worker is the server and exposes the documented ASUP routes; do not invent extra routes or create a local listening service. The Worker uses Cloudflare Browser Run with `@cloudflare/puppeteer` 2.0.0 and Node.js compatibility for persistent headless page sessions.
 
 From bridge/cloudflare/:
 
