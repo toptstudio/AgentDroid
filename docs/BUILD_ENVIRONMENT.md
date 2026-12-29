@@ -29,7 +29,7 @@ When the configured endpoint host is `api.openai.com`, AgentDroid uses `/v1/resp
 
 ## Signal HTTPS transport
 
-The Android app is an outbound HTTPS client, not an internet-facing server. The remote Signal API remains a Cloudflare Worker backed by D1. OkHttp 5.5.1 is compiled as Java-callable JVM bytecode with its pinned Okio and Kotlin runtime dependencies. It negotiates HTTP/2 using ALPN when supported and automatically falls back to HTTP/1.1. Redirects remain disabled so bearer credentials are never forwarded to another origin. Signal operations run on background executors, use bounded timeouts, and cap response bodies.
+The Android app is an outbound HTTPS client, not an internet-facing server. The remote Signal API remains a Cloudflare Worker backed by D1. OkHttp 5.5.1 is compiled as Java-callable JVM bytecode with its pinned Okio and Kotlin runtime dependencies. It negotiates HTTP/2 using ALPN when supported and automatically falls back to HTTP/1.1. Redirects and automatic connection retries remain disabled so bearer credentials are never forwarded and stateful ASUP GET/POST operations are not replayed ambiguously. Signal operations run on background executors, use bounded timeouts, and cap response bodies.
 
 The build downloads exact Maven Central artifacts and verifies every JAR against a separately reviewed, hard-coded SHA-256 digest before compilation and R8 processing. Dependency version and digest pins are maintained together in `build.sh`; unexpected bytes fail the build.
 
