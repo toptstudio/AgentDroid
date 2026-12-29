@@ -128,9 +128,9 @@ javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options \
 
 printf '\n[3/5] Shrink, optimize, obfuscate and convert classes with R8\n'
 mapfile -d '' CLASS_FILES < <(find "$OBJ_DIR" -type f -name '*.class' -print0)
-[[ \${#CLASS_FILES[@]} -gt 0 ]] || fail 'Java compilation produced no class files.'
+[[ ${#CLASS_FILES[@]} -gt 0 ]] || fail 'Java compilation produced no class files.'
 
-# The custom R8 invocation must apply consumer rules normally merged automatically by Android Gradle Plugin.
+# Merge consumer shrinker rules and data resources from the pinned JVM libraries.
 MERGED_PROGUARD="$GEN_DIR/merged-proguard-rules.pro"
 LIB_RESOURCES_DIR="$GEN_DIR/library-resources"
 cat "$PROJECT_DIR/proguard-rules.pro" > "$MERGED_PROGUARD"
@@ -159,12 +159,13 @@ for library_jar in "$OKHTTP_JAR" "$OKIO_JAR" "$KOTLIN_STDLIB_JAR"; do
     done < <(unzip -Z1 "$library_jar")
 done
 
-grep -Fq 'okhttp3.internal.publicsuffix.PublicSuffixDatabase' "$MERGED_PROGUARD" \\
-    || fail 'OkHttp consumer rules were not found; refusing an unsafe minified build.'
+grep -Fq 'okhttp3.internal.publicsuffix.PublicSuffixDatabase' "$MERGED_PROGUARD" \
+    || fail 'OkHttp consumer shrinker rules are missing; refusing to build.'
 PUBLIC_SUFFIX_RESOURCE="$(find "$LIB_RESOURCES_DIR/okhttp3/internal/publicsuffix" -maxdepth 1 -type f -name '*.gz' -print -quit 2>/dev/null || true)"
-[[ -n "$PUBLIC_SUFFIX_RESOURCE" && -s "$PUBLIC_SUFFIX_RESOURCE" ]] \\
-    || fail 'OkHttp public suffix data was not packaged from the pinned dependency.'
+[[ -n "$PUBLIC_SUFFIX_RESOURCE" && -s "$PUBLIC_SUFFIX_RESOURCE" ]] \
+    || fail 'OkHttp public suffix data was not found in the pinned dependency.'
 printf '\n-printconfiguration %s\n' "$R8_REPORT_DIR/merged-proguard-config.txt" >> "$MERGED_PROGUARD"
+
 java -Xmx1536m -cp "$R8_JAR" com.android.tools.r8.R8 \
     --release --lib "$ANDROID_JAR" --lib "$ANNOTATIONS_JAR" --min-api 23 \
     --pg-conf "$MERGED_PROGUARD" \
@@ -182,7 +183,10 @@ for dex_file in "${DEX_FILES[@]}"; do
     (cd "$DEX_DIR" && zip -q "$UNSIGNED_APK" "$(basename -- "$dex_file")")
 done
 (cd "$LIB_RESOURCES_DIR" && zip -qr "$UNSIGNED_APK" .)
-unzip -Z1 "$UNSIGNED_APK" | grep -Eq '^okhttp3/internal/publicsuffix/[^/]+[.]gz"$APKSIGNER" sign --ks "$KEYSTORE" --ks-type PKCS12 \
+unzip -Z1 "$UNSIGNED_APK" | grep -Eq '^okhttp3/internal/publicsuffix/[^/]+[.]gz$' \
+    || fail 'OkHttp public suffix data is missing from the APK.'
+
+"$APKSIGNER" sign --ks "$KEYSTORE" --ks-type PKCS12 \
     --ks-pass env:AIBROWSER_KEYSTORE_PASS --key-pass env:AIBROWSER_KEYSTORE_PASS \
     --ks-key-alias "$KEY_ALIAS" --out "$TARGET_APK" "$UNSIGNED_APK"
 
