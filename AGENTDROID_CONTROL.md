@@ -140,7 +140,7 @@ Only request headless rendering for public HTTP/HTTPS destinations. Never send p
 
 ## 8. Pairing and deployment (owner only)
 
-The HTTPS server runs on Cloudflare Workers + D1. Android does not expose an inbound phone port; the app makes outbound HTTPS requests.
+The HTTPS API server runs on Cloudflare Workers + D1. The Android app uses a reusable Java OkHttp 5.5.1 HTTPS client: it negotiates HTTP/2 (h2) with ALPN when the edge supports it and falls back to HTTP/1.1 when required. Android does not expose an inbound phone port; it makes authenticated outbound HTTPS requests only. The Worker is the server and exposes the documented ASUP routes; do not invent extra routes or create a local listening service.
 
 From bridge/cloudflare/:
 
