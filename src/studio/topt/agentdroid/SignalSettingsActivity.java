@@ -64,6 +64,7 @@ public final class SignalSettingsActivity extends Activity {
         root.addView(text("Create a private URL for ChatGPT. Opening that URL only starts a pending approval. It does not grant access. Each requester receives a separate one-time 20-digit challenge that you must enter in AgentDroid and explicitly accept."));
         root.addView(label("This Android device"));
         root.addView(text(DeviceProfile.summary(DeviceProfile.collect(this)) + ". No serial number, IMEI or Android ID is collected."));
+        root.addView(text("Java network transport: HTTP/2 over TLS when available, with HTTP/1.1 fallback. The Cloudflare Worker remains the server; this phone does not open an inbound network port."));
 
         root.addView(label("Cloudflare Worker HTTPS URL"));
         baseUrl = field("https://your-worker.workers.dev", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
@@ -97,7 +98,14 @@ public final class SignalSettingsActivity extends Activity {
         root.addView(accessUrl);
         Button history = button("Connection history & blocked IPs");
         root.addView(history);
-        history.setOnClickListener(v -> startActivity(new android.content.Intent(this, SignalAccessActivity.class)));
+        history.setOnClickListener(v -> {
+            try {
+                startActivity(new android.content.Intent(this, SignalAccessActivity.class));
+            } catch (RuntimeException error) {
+                Toast.makeText(this, "Could not open connection history: " + error.getClass().getSimpleName(),
+                        Toast.LENGTH_LONG).show();
+            }
+        });
 
         Button copy = button("Copy private URL");
         root.addView(copy);
@@ -172,7 +180,8 @@ public final class SignalSettingsActivity extends Activity {
                 runOnUiThread(() -> {
                     pairButton.setEnabled(true);
                     accessUrl.setText(base + "/secret=" + code + "/");
-                    status.setText("PAIRED · 12-digit URL code · device token encrypted on this phone. All previous sessions have been invalidated.");
+                    status.setText("PAIRED · 12-digit URL code · " + SignalBridgeClient.getLastProtocolLabel()
+                            + " transport · device token encrypted on this phone. All previous sessions have been invalidated.");
                     Toast.makeText(this, "Signal Bridge paired. A 20-digit approval is required for each new AI session.", Toast.LENGTH_LONG).show();
                 });
             } catch (Exception e) {
