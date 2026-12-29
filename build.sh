@@ -65,13 +65,13 @@ download_maven_jar() {
     local base_url="https://repo.maven.apache.org/maven2/$group_path/$artifact/$version/$artifact-$version"
     mkdir -p "$DEPS_DIR"
     if [[ ! -s "$target" ]]; then
-        printf 'Downloading %s %s from Maven Central...\\n' "$artifact" "$version"
+        printf 'Downloading %s %s from Maven Central...\n' "$artifact" "$version"
         curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
             "$base_url.jar" -o "$target.tmp"
         curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
             "$base_url.jar.sha1" -o "$target.sha1"
         local expected actual
-        expected="$(tr -d '\\r\\n' < "$target.sha1" | awk '{print $1}')"
+        expected="$(awk '{print $1}' "$target.sha1")"
         [[ "$expected" =~ ^[a-fA-F0-9]{40}$ ]] || fail "Invalid Maven SHA-1 metadata for $artifact."
         actual="$(sha1sum "$target.tmp" | awk '{print $1}')"
         [[ "${actual,,}" == "${expected,,}" ]] || fail "Maven checksum verification failed for $artifact."
