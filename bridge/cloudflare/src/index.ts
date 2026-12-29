@@ -267,10 +267,17 @@ async function sessionStatus(env: Env, token: string): Promise<{ row: any | null
     await env.DB.prepare(
       "UPDATE approval_requests SET status = 'expired' WHERE approval_id = ? AND status = 'pending'"
     ).bind(row.approval_id).run();
+    await closeHeadlessSession(env, String(row.approval_id));
     return { row, response: json({ access: false, status: "expired" }, 410) };
   }
-  if (row.status === "rejected") return { row, response: json({ access: false, status: "rejected" }, 403) };
-  if (row.status === "expired") return { row, response: json({ access: false, status: "expired" }, 410) };
+  if (row.status === "rejected") {
+    await closeHeadlessSession(env, String(row.approval_id));
+    return { row, response: json({ access: false, status: "rejected" }, 403) };
+  }
+  if (row.status === "expired") {
+    await closeHeadlessSession(env, String(row.approval_id));
+    return { row, response: json({ access: false, status: "expired" }, 410) };
+  }
   if (row.status === "pending") {
     return { row, response: json({ access: false, status: "awaiting_owner_approval", approval_id: row.approval_id }, 202) };
   }
@@ -279,6 +286,7 @@ async function sessionStatus(env: Env, token: string): Promise<{ row: any | null
       await env.DB.prepare(
         "UPDATE approval_requests SET status = 'expired' WHERE approval_id = ? AND status = 'approved'"
       ).bind(row.approval_id).run();
+      await closeHeadlessSession(env, String(row.approval_id));
     }
     return { row, response: json({ access: false, status: "session_expired" }, 410) };
   }
@@ -425,6 +433,30 @@ async function readHeadlessState(page: any): Promise<any> {
       })
   }));
   return JSON.parse(String(encoded || "{}"));
+}
+
+async function closeHeadlessSession(env: Env, approvalId: string): Promise<void> {
+  const row = await env.DB.prepare(
+    "SELECT browser_session_id FROM headless_browser_sessions WHERE approval_id = ?"
+  ).bind(approvalId).first();
+  await env.DB.prepare("DELETE FROM headless_browser_sessions WHERE approval_id = ?").bind(approvalId).run();
+  const sessionId = row?.browser_session_id ? String(row.browser_session_id) : "";
+  if (!sessionId) return;
+  try {
+    const browser = await puppeteer.connect(env.BROWSER as any, sessionId);
+    await browser.close();
+  } catch {
+    // The browser may already have expired or been closed by Browser Run.
+  }
+}
+
+async function closeAllHeadlessSessions(env: Env): Promise<void> {
+  const rows = await env.DB.prepare(
+    "SELECT approval_id FROM headless_browser_sessions"
+  ).all();
+  for (const row of rows.results || []) {
+    await closeHeadlessSession(env, String(row.approval_id));
+  }
 }
 
 async function runHeadlessSession(
@@ -606,7 +638,7 @@ export default {
       await env.DB.prepare(
         "UPDATE jobs SET status = 'failed', error_text = 'Device was re-paired; previous session was revoked.', updated_at = ? WHERE status IN ('queued', 'running')"
       ).bind(now).run();
-      await env.DB.prepare("DELETE FROM headless_browser_sessions").run();
+      await closeAllHeadlessSessions(env);
       return json({ paired: true, control_digits: 12, device_token_saved: true, previous_sessions_revoked: true });
     }
 
@@ -655,9 +687,15 @@ export default {
         await env.DB.prepare(
           "INSERT INTO blocked_requesters (ip_hash, display_ip, blocked_at, note) VALUES (?, ?, ?, ?) ON CONFLICT(ip_hash) DO UPDATE SET display_ip = excluded.display_ip, blocked_at = excluded.blocked_at, note = excluded.note"
         ).bind(ipHash, ip, Date.now(), String(body?.note || "Blocked by device owner").slice(0, 160)).run();
+        const affected = await env.DB.prepare(
+          "SELECT approval_id FROM approval_requests WHERE requester_ip_hash = ? AND status IN ('pending', 'approved')"
+        ).bind(ipHash).all();
         await env.DB.prepare(
           "UPDATE approval_requests SET status = 'rejected', decision_at = ? WHERE requester_ip_hash = ? AND status IN ('pending', 'approved')"
         ).bind(Date.now(), ipHash).run();
+        for (const item of affected.results || []) {
+          await closeHeadlessSession(env, String(item.approval_id));
+        }
         return json({ blocked: true, ip });
       }
       if (action === "unblock") {
@@ -702,6 +740,7 @@ export default {
         await env.DB.prepare(
           "UPDATE approval_requests SET status = 'rejected', decision_at = ? WHERE approval_id = ? AND status = 'pending'"
         ).bind(Date.now(), approvalId).run();
+        await closeHeadlessSession(env, approvalId);
         return json({ decision: "rejected", access: false });
       }
       if (decision !== "accept") return json({ error: "Decision must be accept or reject." }, 400);
