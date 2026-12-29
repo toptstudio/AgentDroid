@@ -5,6 +5,7 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
@@ -155,10 +156,11 @@ public final class SignalBridgeClient {
         lastProtocol = protocol == null ? "Unknown" : protocol.toString();
     }
 
-    private static String serverError(int status, String content) {
+    private static IOException serverError(int status, String content) {
         String detail = content == null ? "" : content.trim();
         if (detail.length() > 800) detail = detail.substring(0, 800) + "…";
-        return "Signal server returned HTTP " + status + (detail.isEmpty() ? "." : ": " + detail);
+        return new IOException("Signal server returned HTTP " + status
+                + (detail.isEmpty() ? "." : ": " + detail));
     }
 
     private static String endpoint(String baseUrl, String path) {
