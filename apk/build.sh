@@ -35,7 +35,7 @@ cd "$PROJECT_DIR"
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || fail "Required command '$1' is missing."; }
 
-for tool in java javac keytool zip unzip curl sha256sum; do need "$tool"; done
+for tool in java javac keytool zip unzip curl sha256sum base64; do need "$tool"; done
 
 CLOUDFLARE_BUNDLE_DIR="$BUILD_DIR/cloudflare-worker"
 if [[ ! -s "$CLOUDFLARE_BUNDLE_DIR/worker.mjs" ]]; then
@@ -109,7 +109,21 @@ DEPENDENCY_CLASSPATH="$OKHTTP_JAR:$OKIO_JAR:$KOTLIN_STDLIB_JAR:$ANNOTATIONS_JAR"
 AIBROWSER_KEYSTORE_PASS="${AIBROWSER_KEYSTORE_PASS:-android}"
 export AIBROWSER_KEYSTORE_PASS
 mkdir -p "$(dirname -- "$KEYSTORE")" "$GEN_DIR" "$OBJ_DIR" "$BIN_DIR" "$OUTPUT_DIR" "$REPORT_DIR" "$R8_REPORT_DIR"
-[[ -s "$KEYSTORE" ]] || fail "The permanent AgentDroid debug keystore is missing: $KEYSTORE"
+
+if [[ ! -s "$KEYSTORE" ]]; then
+    KEYSTORE_BASE64="$PROJECT_DIR/signing/agentdroid-debug.keystore.b64"
+    [[ -s "$KEYSTORE_BASE64" ]] || fail "The permanent AgentDroid signing key is missing: $KEYSTORE_BASE64"
+    base64 --decode "$KEYSTORE_BASE64" > "$KEYSTORE.tmp" || {
+        rm -f "$KEYSTORE.tmp"
+        fail 'Could not decode the permanent AgentDroid debug keystore.'
+    }
+    keytool -list -keystore "$KEYSTORE.tmp" -storetype PKCS12 \
+        -storepass:env AIBROWSER_KEYSTORE_PASS -alias "$KEY_ALIAS" >/dev/null 2>&1 || {
+        rm -f "$KEYSTORE.tmp"
+        fail 'The decoded AgentDroid debug keystore is invalid or has the wrong password/alias.'
+    }
+    mv "$KEYSTORE.tmp" "$KEYSTORE"
+fi
 keytool -list -keystore "$KEYSTORE" -storetype PKCS12 \
     -storepass:env AIBROWSER_KEYSTORE_PASS -alias "$KEY_ALIAS" >/dev/null
 
