@@ -214,14 +214,15 @@ for SOURCE_FILE in "$SIGNAL_SETTINGS" "$APK_ROOT/src/studio/topt/agentdroid/brid
     fi
 done
 
-for TLS_CLIENT in \
-    "$APK_ROOT/src/studio/topt/agentdroid/bridge/SignalBridgeClient.java" \
-    "$APK_ROOT/src/studio/topt/agentdroid/bridge/CloudflareProvisioner.java"; do
-    if ! grep -q 'certificatePinner(CloudflareTlsPins.PINNER)' "$TLS_CLIENT"; then
-        echo "Cloudflare TLS certificate pinning is missing from $TLS_CLIENT." >&2
-        exit 1
-    fi
-done
+if ! grep -q 'forSignalHostname(host)' "$SIGNAL_CLIENT"; then
+    echo 'Signal bridge requests must pin the selected Cloudflare custom hostname dynamically.' >&2
+    exit 1
+fi
+if ! grep -q 'certificatePinner(CloudflareTlsPins.PINNER)' \
+        "$APK_ROOT/src/studio/topt/agentdroid/bridge/CloudflareProvisioner.java"; then
+    echo 'Cloudflare API requests must retain the fixed api.cloudflare.com certificate pinner.' >&2
+    exit 1
+fi
 
 MAIN_ACTIVITY="$APK_ROOT/src/studio/topt/agentdroid/MainActivity.java"
 if ! grep -q 'onRenderProcessGone' "$MAIN_ACTIVITY"; then
