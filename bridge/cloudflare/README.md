@@ -82,7 +82,7 @@ npx wrangler deploy
 
 After manual deployment, paste the custom-domain Worker URL into AgentDroid > Signal settings, tap **Test Worker connection**, enter the exact `SETUP_CODE` you uploaded, generate or enter exactly 12 decimal digits and tap **Pair**.
 
-The `SETUP_CODE` is not the 12-digit control code or the 20-digit approval challenge. Never share `SETUP_CODE` with ChatGPT. When pairing succeeds, the app stores the 12-digit control code and a fresh 256-bit device token encrypted using Android Keystore. D1 stores a server-keyed HMAC digest of the control code, a SHA-256 digest of the device token and a limited handset profile (manufacturer/model, Android release/API level and app version). No serial, IMEI or Android ID is collected.
+The `SETUP_CODE` is not the 12-digit control code or the 20-digit approval challenge. Never share `SETUP_CODE` with anyone or include it in a control URL; it is an installation secret. When pairing succeeds, the app stores the 12-digit control code and a fresh 256-bit device token encrypted using Android Keystore. D1 stores a server-keyed HMAC digest of the control code, a SHA-256 digest of the device token and a limited handset profile (manufacturer/model, Android release/API level and app version). No serial, IMEI or Android ID is collected.
 
 Re-pairing replaces the control/device credentials, expires all pending/approved sessions and fails queued/running jobs. This is the credential-revocation action.
 
@@ -99,7 +99,7 @@ The root route redirects to the public health endpoint.
 - The 20-digit challenge expires after five minutes. Five incorrect attempts reject the request.
 - A new opening of the 12-digit URL always creates a new request, requiring another owner decision.
 
-The challenge proves that the requester who opened the URL received the matching value; it does not cryptographically prove that the requester is ChatGPT. The owner must only accept a request they just initiated.
+The challenge proves that the requester who opened the URL received the matching value; it does not identify the requester, its software or its provider. The owner must only accept a request they intentionally initiated.
 
 ## Routes
 
@@ -108,7 +108,7 @@ The challenge proves that the requester who opened the URL received the matching
 
 The Android automatic-host flow uses one final direct HTTPS GET to `https://<custom-hostname>/api/health` after provisioning and before pairing. It validates the Worker, D1 database, schema, missing-table list and pairing-secret readiness; it does not wait in a five-minute DNS polling loop. If the phone cannot resolve the hostname, the Cloudflare deployment remains attached and the app retains the pairing secret for a later retry.
 
-The root project file [AGENTDROID_CONTROL.md](../../AGENTDROID_CONTROL.md) is the authoritative operator contract. It contains the exact URL grammar and instructions for ChatGPT.
+The root project file [AGENTDROID_CONTROL.md](../../AGENTDROID_CONTROL.md) documents the owner-authorized API, URL grammar and external-client privacy requirements.
 
 Before approval:
 - GET /secret=12_DIGITS/
