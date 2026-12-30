@@ -6,6 +6,8 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.InputFilter;
@@ -16,6 +18,8 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ImageButton;
+import android.view.ViewGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -50,75 +54,214 @@ public final class SignalSettingsActivity extends Activity {
     }
 
     private void buildScreen() {
+        final int background = 0xfff4f7fb;
+        final int primary = 0xff172638;
+        final int secondary = 0xff617188;
+        final int accent = 0xff087f78;
+
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        scroll.setBackgroundColor(background);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(18), dp(18), dp(18), dp(24));
-        root.setBackgroundColor(0xfff6f8fc);
-        scroll.addView(root);
+        root.setPadding(dp(18), dp(16), dp(18), dp(28));
 
-        TextView title = new TextView(this);
-        title.setText("HTTPS Signal Bridge");
-        title.setTextColor(0xff182235);
-        title.setTextSize(21);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        root.addView(title);
+        addHeader(root, "Signal settings", "PRIVATE CONNECTIVITY");
+        TextView introduction = text("Pair this phone with your HTTPS Worker. Every new browser connection still requires your approval in AgentDroid.");
+        introduction.setTextColor(secondary);
+        introduction.setTextSize(14);
+        introduction.setLineSpacing(dp(3), 1f);
+        root.addView(introduction, matchWrap());
 
-        root.addView(text("Create a private URL for ChatGPT. Opening that URL only starts a pending approval. It does not grant access. Each requester receives a separate one-time 20-digit challenge that you must enter in AgentDroid and explicitly accept."));
-        root.addView(label("This Android device"));
-        root.addView(text(DeviceProfile.summary(DeviceProfile.collect(this)) + ". No serial number, IMEI or Android ID is collected."));
-        root.addView(text("Java network transport: HTTP/2 over TLS when available, with HTTP/1.1 fallback. The Cloudflare Worker remains the server; this phone does not open an inbound network port."));
+        LinearLayout deviceCard = card(root);
+        TextView deviceTitle = sectionHeading("THIS DEVICE");
+        deviceCard.addView(deviceTitle);
+        TextView device = text(DeviceProfile.summary(DeviceProfile.collect(this))
+                + ". No serial number, IMEI or Android ID is collected.");
+        device.setTextColor(secondary);
+        device.setTextSize(13);
+        deviceCard.addView(device);
+        TextView transport = text("HTTPS transport · HTTP/2 when available, with HTTP/1.1 fallback");
+        transport.setTextColor(accent);
+        transport.setTextSize(12);
+        transport.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        deviceCard.addView(transport);
 
-        root.addView(label("Cloudflare Worker HTTPS URL"));
-        baseUrl = field("https://your-worker.workers.dev", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        root.addView(baseUrl);
+        LinearLayout serverCard = card(root);
+        serverCard.addView(sectionHeading("WORKER CONNECTION"));
+        serverCard.addView(label("Cloudflare Worker HTTPS URL"));
+        baseUrl = field("https://your-worker.workers.dev",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        serverCard.addView(baseUrl, matchWrap());
 
-        root.addView(label("12-digit control code"));
+        LinearLayout codeCard = card(root);
+        codeCard.addView(sectionHeading("PRIVATE ACCESS CODE"));
+        codeCard.addView(label("12-digit control code"));
         controlCode = field("Exactly 12 decimal digits", InputType.TYPE_CLASS_NUMBER);
         controlCode.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12)});
         controlCode.setSingleLine(true);
-        root.addView(controlCode);
-        root.addView(text("Your 12-digit URL code is saved encrypted on this device as soon as it is complete. The Worker setup secret is never saved by the app."));
+        codeCard.addView(controlCode, matchWrap());
+        TextView codeNote = text("Saved encrypted on this device as soon as all 12 digits are entered. It only starts an approval request; it does not grant access.");
+        codeNote.setTextColor(secondary);
+        codeCard.addView(codeNote);
 
-        Button generate = button("Generate new 12-digit URL code");
-        root.addView(generate);
+        Button generate = button("Generate new 12-digit code");
+        generate.setBackground(roundRect(0xffe7f4f2, 12, 0xffc6e4df));
+        generate.setTextColor(accent);
+        LinearLayout.LayoutParams generateParams = matchWrap();
+        generateParams.topMargin = dp(8);
+        codeCard.addView(generate, generateParams);
         generate.setOnClickListener(v -> generateControlCode());
 
-        root.addView(label("One-time server setup secret"));
-        setupCode = field("Cloudflare Worker SETUP_CODE (24+ characters)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        root.addView(setupCode);
-        root.addView(text("The SETUP_CODE is separate from the URL code. Set it as a Cloudflare Worker secret. It is used only to pair or replace this Android device. Never share it with ChatGPT."));
-
+        LinearLayout setupCard = card(root);
+        setupCard.addView(sectionHeading("ONE-TIME PAIRING"));
+        setupCard.addView(label("Worker setup secret"));
+        setupCode = field("Cloudflare SETUP_CODE (24+ characters)",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        setupCard.addView(setupCode, matchWrap());
+        TextView setupNote = text("This secret is used only to pair or replace this phone. It is never shared with ChatGPT or stored by AgentDroid.");
+        setupNote.setTextColor(secondary);
+        setupCard.addView(setupNote);
         pairButton = button("Pair and activate private URL");
-        root.addView(pairButton);
+        pairButton.setTextSize(15);
+        pairButton.setBackground(roundRect(accent, 13, accent));
+        LinearLayout.LayoutParams pairParams = matchWrap();
+        pairParams.topMargin = dp(12);
+        setupCard.addView(pairButton, pairParams);
         pairButton.setOnClickListener(v -> pair());
 
-        status = text("Not paired.");
-        root.addView(status);
+        LinearLayout statusCard = card(root);
+        statusCard.setBackground(roundRect(0xffedf6f4, 12, 0xffd8eae6));
+        status = text("Not paired yet.");
+        status.setTextColor(0xff245d57);
+        status.setTextSize(13);
+        statusCard.addView(status);
 
-        root.addView(label("Private URL to share with ChatGPT"));
+        LinearLayout urlCard = card(root);
+        urlCard.addView(sectionHeading("PRIVATE CONNECTION URL"));
         accessUrl = text("Pair this app to create your private URL.");
+        accessUrl.setTextColor(primary);
+        accessUrl.setTextSize(13);
         accessUrl.setTextIsSelectable(true);
-        root.addView(accessUrl);
-        Button history = button("Connection history & blocked IPs");
-        root.addView(history);
+        accessUrl.setPadding(dp(12), dp(12), dp(12), dp(12));
+        accessUrl.setBackground(roundRect(0xfff4f7fb, 10, 0xffe3eaf2));
+        urlCard.addView(accessUrl, matchWrap());
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams actionsParams = matchWrap();
+        actionsParams.topMargin = dp(10);
+        urlCard.addView(actions, actionsParams);
+
+        Button history = button("Connection history");
+        history.setTextSize(12);
+        history.setBackground(roundRect(0xffe7f4f2, 12, 0xffc6e4df));
+        history.setTextColor(accent);
+        actions.addView(history, new LinearLayout.LayoutParams(0, dp(50), 1f));
         history.setOnClickListener(v -> {
             try {
                 startActivity(new android.content.Intent(this, SignalAccessActivity.class));
             } catch (RuntimeException error) {
-                Toast.makeText(this, "Could not open connection history: " + error.getClass().getSimpleName(),
-                        Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Could not open connection history: "
+                        + error.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
             }
         });
 
         Button copy = button("Copy private URL");
-        root.addView(copy);
+        copy.setTextSize(12);
+        LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(0, dp(50), 1f);
+        copyParams.leftMargin = dp(8);
+        actions.addView(copy, copyParams);
         copy.setOnClickListener(v -> copyAccessUrl());
 
-        TextView warning = text("Security: the 12-digit code only opens a verification request. The 20-digit challenge must be confirmed in this app. Accept this AI grants one 12-hour session. Reject this AI permanently denies that request. This verifies the approved browser session, not the requester's real-world identity.");
-        warning.setTextColor(0xff8a4b16);
-        root.addView(warning);
+        LinearLayout securityCard = card(root);
+        securityCard.setBackground(roundRect(0xfffff6e8, 12, 0xffffe6c2));
+        TextView securityTitle = sectionHeading("APPROVAL IS ALWAYS REQUIRED");
+        securityTitle.setTextColor(0xff8b5514);
+        securityCard.addView(securityTitle);
+        TextView warning = text("The 20-digit challenge must be entered here and explicitly accepted. Acceptance grants one 12-hour session. Rejecting permanently denies that request. This verifies the approved browser session, not the requester's real-world identity.");
+        warning.setTextColor(0xff80521d);
+        warning.setTextSize(13);
+        securityCard.addView(warning);
+
+        scroll.addView(root, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setContentView(scroll);
+        SystemBarInsets.apply(this, scroll, background, 0, 0, 0, 0, true);
+    }
+
+    private void addHeader(LinearLayout parent, String title, String eyebrow) {
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams headerParams = matchWrap();
+        headerParams.bottomMargin = dp(18);
+        parent.addView(header, headerParams);
+
+        ImageButton back = new ImageButton(this);
+        back.setImageResource(R.drawable.ic_arrow_back);
+        back.setColorFilter(0xff25364b);
+        back.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+        back.setPadding(dp(12), dp(12), dp(12), dp(12));
+        back.setBackground(roundRect(Color.WHITE, 14, 0xffe4eaf1));
+        back.setContentDescription("Back");
+        header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        back.setOnClickListener(v -> finish());
+
+        LinearLayout titleBlock = new LinearLayout(this);
+        titleBlock.setOrientation(LinearLayout.VERTICAL);
+        titleBlock.setPadding(dp(12), 0, 0, 0);
+        header.addView(titleBlock, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView overline = text(eyebrow);
+        overline.setTextColor(0xff087f78);
+        overline.setTextSize(10);
+        overline.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        titleBlock.addView(overline);
+
+        TextView heading = text(title);
+        heading.setTextColor(0xff172638);
+        heading.setTextSize(20);
+        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        titleBlock.addView(heading);
+    }
+
+    private LinearLayout card(LinearLayout parent) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(14), dp(14), dp(14));
+        card.setBackground(roundRect(Color.WHITE, 16, 0xffe5ebf2));
+        LinearLayout.LayoutParams params = matchWrap();
+        params.topMargin = dp(14);
+        parent.addView(card, params);
+        return card;
+    }
+
+    private TextView sectionHeading(String value) {
+        TextView heading = text(value);
+        heading.setTextColor(0xff718198);
+        heading.setTextSize(10);
+        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        heading.setPadding(0, 0, 0, dp(8));
+        return heading;
+    }
+
+    private LinearLayout.LayoutParams matchWrap() {
+        return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    private GradientDrawable roundRect(int color, int radiusDp, int strokeColor) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(dp(radiusDp));
+        if (strokeColor != Color.TRANSPARENT) drawable.setStroke(dp(1), strokeColor);
+        return drawable;
     }
 
     private void loadSavedValues() {
@@ -286,7 +429,8 @@ public final class SignalSettingsActivity extends Activity {
     private TextView label(String value) {
         TextView view = text(value);
         view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        view.setPadding(0, dp(14), 0, dp(4));
+        view.setTextColor(0xff34445a);
+        view.setPadding(0, dp(10), 0, dp(5));
         return view;
     }
 
@@ -295,7 +439,7 @@ public final class SignalSettingsActivity extends Activity {
         view.setText(value);
         view.setTextColor(0xff45536a);
         view.setTextSize(13);
-        view.setPadding(0, dp(7), 0, dp(7));
+        view.setPadding(0, dp(5), 0, dp(5));
         return view;
     }
 
@@ -303,13 +447,13 @@ public final class SignalSettingsActivity extends Activity {
         EditText edit = new EditText(this);
         edit.setSingleLine(true);
         edit.setTextSize(14);
-        edit.setTextColor(0xff182235);
-        edit.setHintTextColor(0xff78869b);
+        edit.setTextColor(0xff182638);
+        edit.setHintTextColor(0xff8491a3);
         edit.setHint(hint);
         edit.setInputType(inputType);
-        edit.setPadding(dp(10), 0, dp(10), 0);
-        edit.setBackgroundColor(0xffffffff);
-        edit.setMinHeight(dp(46));
+        edit.setPadding(dp(12), 0, dp(12), 0);
+        edit.setBackground(roundRect(0xfff8fafc, 11, 0xffdfe6ee));
+        edit.setMinHeight(dp(52));
         return edit;
     }
 
@@ -317,8 +461,13 @@ public final class SignalSettingsActivity extends Activity {
         Button button = new Button(this);
         button.setText(value);
         button.setAllCaps(false);
-        button.setTextSize(13);
+        button.setTextSize(14);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setTextColor(Color.WHITE);
         button.setGravity(Gravity.CENTER);
+        button.setMinHeight(dp(50));
+        button.setPadding(dp(12), 0, dp(12), 0);
+        button.setBackground(roundRect(0xff087f78, 12, 0xff087f78));
         return button;
     }
 
