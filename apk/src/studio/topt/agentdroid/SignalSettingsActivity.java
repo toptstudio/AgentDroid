@@ -1224,6 +1224,11 @@ public final class SignalSettingsActivity extends Activity {
         }
         String code = controlCode.getText().toString().trim();
         if (!isControlCode(code)) {
+            try {
+                code = BridgeCredentialStore.readControlCode(this);
+            } catch (Exception ignored) { }
+        }
+        if (!isControlCode(code)) {
             code = createControlCode();
             controlCode.setText(code);
         }
