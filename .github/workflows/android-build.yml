@@ -129,7 +129,7 @@ jobs:
           npm install
           npm run bundle
           BUNDLE_DIR="$GITHUB_WORKSPACE/.build/cloudflare-worker"
-          mapfile -t WORKER_FILES < <(find "$BUNDLE_DIR" -maxdepth 1 -type f \\( -name '*.js' -o -name '*.mjs' \\) ! -name '*.map' -print)
+          mapfile -t WORKER_FILES < <(find "$BUNDLE_DIR" -maxdepth 1 -type f \( -name '*.js' -o -name '*.mjs' \) ! -name '*.map' -print)
           [[ ${#WORKER_FILES[@]} -eq 1 ]] || {
             echo "Expected one bundled Worker entry point, found ${#WORKER_FILES[@]}." >&2
             find "$BUNDLE_DIR" -maxdepth 1 -type f -print >&2
