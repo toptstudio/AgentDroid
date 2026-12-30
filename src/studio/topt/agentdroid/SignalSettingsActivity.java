@@ -470,15 +470,20 @@ public final class SignalSettingsActivity extends Activity {
             try {
                 JSONObject response = SignalBridgeClient.checkHealth(base);
                 String database = response.optString("database", "unknown");
+                String schema = response.optString("schema", "unknown");
                 String secret = response.optString("pairing_secret", "unknown");
                 String message;
                 int color;
-                if ("ready".equals(database) && "configured".equals(secret)) {
+                if ("ready".equals(database) && "ready".equals(schema)
+                        && "configured".equals(secret)) {
                     message = "CONNECTED · Worker online · D1 ready · pairing secret configured.";
                     color = 0xff18734a;
-                } else if ("ready".equals(database) && "missing".equals(secret)) {
+                } else if ("ready".equals(database) && "ready".equals(schema) && "missing".equals(secret)) {
                     message = "Worker and D1 are online, but SETUP_CODE is missing. Run: npx wrangler secret put SETUP_CODE";
                     color = 0xff9a6415;
+                } else if ("incomplete".equals(schema)) {
+                    message = "D1 is reachable, but one or more migrations are missing. Run: npx wrangler d1 migrations apply agentdroid-signal --remote";
+                    color = 0xffb54742;
                 } else if ("unavailable".equals(database)) {
                     message = "Worker is deployed, but D1 is unavailable. Check the database ID, DB binding and migrations.";
                     color = 0xffb54742;
