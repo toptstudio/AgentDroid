@@ -55,8 +55,11 @@ if grep -Fq '"/accounts/" + account + "/workers/subdomain"' "$CLOUDFLARE_PROVISI
     echo 'Automatic hosting must not create or modify a workers.dev subdomain.' >&2
     exit 1
 fi
-if ! grep -q 'awaitCustomDomainHealth(baseUrl, listener)' "$CLOUDFLARE_PROVISIONER"; then
-    echo 'Custom-domain hosting must verify the HTTPS endpoint.' >&2
+if ! grep -q 'awaitCustomDomainHealth(baseUrl, listener)' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq '"/accounts/" + account + "/workers/domains?hostname="' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq 'current instanceof java.net.UnknownHostException' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -q '300L' "$CLOUDFLARE_PROVISIONER"; then
+    echo 'Custom-domain hosting must reuse existing Worker attachments and wait for DNS/HTTPS propagation.' >&2
     exit 1
 fi
 if grep -Fq '"type", "browser_rendering"' "$CLOUDFLARE_PROVISIONER" \

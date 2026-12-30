@@ -124,7 +124,7 @@ public final class SignalSettingsActivity extends Activity {
         cloudflareCustomHostname = field("signal.example.com", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         cloudflareCustomHostname.setSingleLine(true);
         hostingCard.addView(cloudflareCustomHostname, matchWrap());
-        TextView hostnameNote = text("Use a dedicated subdomain inside an active zone listed in Cloudflare Websites, such as signal.example.com. This hostname sends all its paths to the Worker, so do not use your main website hostname or one with an existing CNAME. Cloudflare creates the DNS record and HTTPS certificate. Do not enter a workers.dev address here.");
+        TextView hostnameNote = text("Enter a subdomain inside a root domain already active in Cloudflare Websites, for example agent.toptstudio.xyz (root zone: toptstudio.xyz). AgentDroid creates the subdomain DNS record automatically when it is missing and reuses an existing attachment to its saved Worker. All paths on this dedicated hostname go to the Worker. Do not use an existing CNAME or a hostname assigned to another service. Do not enter a workers.dev address here.");
         hostnameNote.setTextColor(secondary);
         hostnameNote.setTextSize(12);
         hostingCard.addView(hostnameNote);
@@ -730,11 +730,11 @@ public final class SignalSettingsActivity extends Activity {
                 + "ONE-TIME ACCOUNT ACCESS\n"
                 + "1. Add and activate your website root domain in Cloudflare Websites.\n"
                 + "2. Create an API Token scoped to that account with Account: D1 Write, Account: Workers Scripts Write and Zone: Zone Read. Do not use your Global API Key.\n"
-                + "3. Choose a hostname inside the zone, such as signal.example.com, and copy the 32-character Account ID.\n\n"
+                + "3. Choose the Worker subdomain inside that root zone, such as agent.toptstudio.xyz under toptstudio.xyz, and copy the 32-character Account ID. You do not need to create the subdomain DNS record yourself.\n\n"
                 + "AUTOMATIC SETUP ON THIS PHONE\n"
                 + "1. Enter the custom hostname, Account ID and API Token in Automatic Cloud Hosting.\n"
                 + "2. Optionally tap Verify Cloudflare access. This is read-only; the Host button also verifies access automatically.\n"
-                + "3. Tap Host AgentDroid on Cloudflare and confirm. AgentDroid creates or reuses its D1 database, applies the bundled migrations, generates a random SETUP_CODE, uploads the Worker, attaches the custom hostname, checks /api/health and pairs this phone. A workers.dev route is not configured or modified.\n\n"
+                + "3. Tap Host AgentDroid on Cloudflare and confirm. AgentDroid creates or reuses its D1 database, applies the bundled migrations, generates a random SETUP_CODE, uploads the Worker, reuses an existing attachment to that saved Worker or attaches the hostname if it is new, waits for Cloudflare DNS and HTTPS to become reachable, checks /api/health and pairs this phone. Cloudflare creates the DNS record automatically; a workers.dev route is not configured or modified.\n\n"
                 + "The API token is used directly with Cloudflare over HTTPS. After successful verification, the Account ID and token are saved in encrypted on-device storage backed by Android Keystore, not as plain app preferences and never in the Worker. The token field is cleared when hosting starts to reduce on-screen exposure; the encrypted setting remains available when you reopen this screen. The app generates and installs SETUP_CODE itself; you do not need to run openssl or wrangler secret put.\n\n"
                 + "Cloudflare creates the DNS record and HTTPS certificate for your custom hostname. Browser Run - Edit is not required because the Worker uses the BROWSER binding. Keep AgentDroid open until deployment and pairing report success. A separate workers.dev test address can be enabled manually in Cloudflare if you need one.";
 

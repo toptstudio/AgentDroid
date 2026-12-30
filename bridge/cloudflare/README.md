@@ -8,7 +8,7 @@ AgentDroid supports two deployment paths. **The recommended path is automatic se
 
 ### Automatic deployment from Android (recommended)
 
-You need a Cloudflare account, its 32-character Account ID, an **active website zone** already listed in Cloudflare Websites, a hostname inside that zone (for example, `signal.example.com`), and a scoped Cloudflare API Token. Create the token for the target account/zone with:
+You need a Cloudflare account, its 32-character Account ID, an **active root website zone** already listed in Cloudflare Websites (for example, `toptstudio.xyz`), a Worker subdomain inside that zone (for example, `agent.toptstudio.xyz`), and a scoped Cloudflare API Token. You do not need to create the subdomain DNS record manually; Cloudflare creates it when the Worker custom domain is attached. Create the token for the target account/zone with:
 
 - **Account — D1: Write**
 - **Account — Workers Scripts: Write**
@@ -18,7 +18,7 @@ Do not use a Global API Key. Browser Run - Edit is not required because the Work
 
 In AgentDroid, open **Signal settings → Automatic Cloud Hosting**:
 
-1. Enter a custom hostname that belongs to an active Cloudflare zone in this account, such as `signal.example.com`.
+1. Enter the Worker subdomain inside your active root zone, such as `agent.toptstudio.xyz` when `toptstudio.xyz` is listed as active in Cloudflare Websites.
 2. Enter the Cloudflare Account ID and paste the scoped API Token.
 3. Optionally tap **Verify Cloudflare access**. This read-only check confirms the hostname belongs to an active zone in this account; the Host button repeats the checks.
 4. Tap **Host AgentDroid on Cloudflare** and confirm the deployment.
@@ -29,8 +29,10 @@ The Android app provisions directly through the Cloudflare HTTPS API:
 2. Creates or reuses the app's D1 database and applies its bundled SQL migrations.
 3. Generates a cryptographically random `SETUP_CODE`.
 4. Uploads the Worker with its D1 binding, Browser Run binding and `SETUP_CODE` secret binding.
-5. Attaches the hostname through Cloudflare's Workers Domains API. Cloudflare creates the DNS record and issues the HTTPS certificate.
-6. Checks `/api/health`, then saves the custom-domain URL and pairs this phone.
+5. Checks the Worker Domains API for an existing attachment. If the hostname is already attached to the saved AgentDroid Worker, it reuses that attachment; otherwise it attaches the custom domain. Cloudflare creates the DNS record and issues the HTTPS certificate.
+6. Waits for DNS and HTTPS to become reachable before checking `/api/health`, saving the custom-domain URL and pairing this phone.
+
+An existing attachment to a different Worker is never taken over automatically. A conflicting CNAME must be removed or a different subdomain chosen.
 
 AgentDroid does **not** create, enable, disable or otherwise modify a `workers.dev` route. Any existing workers.dev address is left untouched. It remains optional and can be enabled or disabled separately in Cloudflare.
 
