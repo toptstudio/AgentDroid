@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
+    <!-- Deny HTTP by default. Only exact loopback hosts are allowed below. -->
+    <base-config cleartextTrafficPermitted="false" />
+
+    <!-- Local on-device development/test pages only; no LAN or public HTTP hosts. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain>localhost</domain>
+        <domain>127.0.0.1</domain>
+        <domain>[::1]</domain>
+        <domain>ip6-localhost</domain>
+    </domain-config>
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="true">workers.dev</domain>
         <pin-set expiration="2030-12-31">

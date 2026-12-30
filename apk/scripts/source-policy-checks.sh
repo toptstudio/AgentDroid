@@ -105,6 +105,53 @@ if ! grep -q 'android:networkSecurityConfig="@xml/network_security_config"' "$AP
     echo 'Android Network Security Config must enforce certificate pins for Cloudflare endpoints.' >&2
     exit 1
 fi
+
+# Keep HTTP strictly limited to the device's loopback endpoints. A Network Security
+# Config overrides android:usesCleartextTraffic on Android 7.0 and later.
+python3 - "$APK_ROOT/res/xml/network_security_config.xml" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+path = sys.argv[1]
+root = ET.parse(path).getroot()
+if root.tag != "network-security-config":
+    raise SystemExit("Unexpected Network Security Config root element.")
+
+base = root.find("base-config")
+if base is None or base.get("cleartextTrafficPermitted") != "false":
+    raise SystemExit("Cleartext traffic must be denied by the base configuration.")
+
+configs = root.findall("domain-config")
+allow_configs = [
+    config for config in configs
+    if config.get("cleartextTrafficPermitted") == "true"
+]
+expected_loopback = {"localhost", "127.0.0.1", "[::1]", "ip6-localhost"}
+if len(allow_configs) != 1:
+    raise SystemExit("Only one cleartext-allowed domain config is permitted (loopback only).")
+actual_loopback = {
+    (domain.text or "").strip().lower()
+    for domain in allow_configs[0].findall("domain")
+}
+if actual_loopback != expected_loopback:
+    raise SystemExit(
+        "Cleartext exceptions must be exactly loopback hosts; got: "
+        + ", ".join(sorted(actual_loopback))
+    )
+
+for config in configs:
+    domains = {
+        (domain.text or "").strip().lower()
+        for domain in config.findall("domain")
+    }
+    if domains & {"workers.dev", "api.cloudflare.com"}:
+        if config.get("cleartextTrafficPermitted") != "false":
+            raise SystemExit("Cloudflare HTTPS endpoints must never permit cleartext traffic.")
+        if config.find("pin-set") is None:
+            raise SystemExit("Cloudflare HTTPS endpoints must retain certificate pinning.")
+
+print("Network security checks passed: only exact loopback hosts permit HTTP.")
+PY
 if grep -nE 'controlCode[.]setText[(]saved[)]' "$SIGNAL_SETTINGS"; then
     echo 'The saved Signal control code must not be populated into a visible input field.' >&2
     exit 1
