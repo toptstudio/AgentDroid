@@ -36,10 +36,15 @@ public final class PageInspector {
             return;
         }
         try {
-            webView.evaluateJavascript(INSPECT_SCRIPT, new ValueCallback<String>() {
+            webView.evaluateJavascript(safeInspectionScript(), new ValueCallback<String>() {
                 @Override public void onReceiveValue(String value) {
                     try {
-                        callback.onResult(parseJsonResult(value));
+                        JSONObject page = parseJsonResult(value);
+                        String scriptError = page.optString("error", "");
+                        if (!scriptError.isEmpty()) {
+                            throw new JSONException("The page inspection script failed: " + scriptError);
+                        }
+                        callback.onResult(page);
                     } catch (Exception e) {
                         callback.onError("Could not read the page snapshot: " + e.getMessage());
                     }
@@ -58,6 +63,10 @@ public final class PageInspector {
         try {
             webView.evaluateJavascript(CRAWL_SCRIPT, new ValueCallback<String>() {
                 @Override public void onReceiveValue(String value) {
+                    if (value == null || "null".equals(value.trim())) {
+                        callback.onError("The WebView did not start the site crawl. Wait for the page to finish loading, confirm JavaScript is enabled, and retry.");
+                        return;
+                    }
                     new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
                         @Override public void run() {
                             pollCrawl(webView, callback, 0);
@@ -114,10 +123,35 @@ public final class PageInspector {
         }
     }
 
-    private static JSONObject parseJsonResult(String value) throws Exception {
-        Object first = new JSONTokener(value == null ? "null" : value).nextValue();
-        String json = first instanceof String ? (String) first : String.valueOf(first);
-        return new JSONObject(json);
+    private static String safeInspectionScript() {
+        return "(function(){try{return " + INSPECT_SCRIPT
+                + ";}catch(error){return JSON.stringify({error:String(error&&error.message||error).slice(0,180)});}})()";
+    }
+
+    private static JSONObject parseJsonResult(String value) throws JSONException {
+        if (value == null || value.trim().isEmpty() || "null".equals(value.trim())) {
+            throw new JSONException("The WebView returned no page snapshot. Wait for the page to finish loading, confirm JavaScript is enabled, and tap Inspect again.");
+        }
+
+        Object outer = new JSONTokener(value).nextValue();
+        if (outer == JSONObject.NULL) {
+            throw new JSONException("The WebView returned a null page snapshot. Wait for the page to finish loading and try again.");
+        }
+        if (outer instanceof JSONObject) return (JSONObject) outer;
+        if (!(outer instanceof String)) {
+            throw new JSONException("The WebView returned an unexpected result type instead of a page snapshot.");
+        }
+
+        String json = ((String) outer).trim();
+        if (json.isEmpty() || "null".equals(json)) {
+            throw new JSONException("The page inspection returned an empty snapshot. Reload the page and try again.");
+        }
+        Object decoded = new JSONTokener(json).nextValue();
+        if (decoded instanceof JSONObject) return (JSONObject) decoded;
+        if (decoded == JSONObject.NULL) {
+            throw new JSONException("The page inspection returned JSON null instead of a page object.");
+        }
+        throw new JSONException("The page inspection returned invalid JSON instead of a page object.");
     }
 
     public static String audit(JSONObject page, List<String> events) {

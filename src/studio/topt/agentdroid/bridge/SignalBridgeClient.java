@@ -195,6 +195,7 @@ public final class SignalBridgeClient {
             java.net.URI uri = new java.net.URI(base);
             String host = uri.getHost();
             if (!"https".equalsIgnoreCase(uri.getScheme()) || !isDnsHostname(host)
+                    || !isCloudflareWorkersHostname(host)
                     || (uri.getPort() != -1 && uri.getPort() != 443)
                     || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null
                     || (uri.getPath() != null && !uri.getPath().isEmpty() && !"/".equals(uri.getPath()))) return null;
@@ -208,6 +209,20 @@ public final class SignalBridgeClient {
         int end = value.length();
         while (end > 0 && value.charAt(end - 1) == '/') end--;
         return end == value.length() ? value : value.substring(0, end);
+    }
+
+    private static boolean isCloudflareWorkersHostname(String host) {
+        if (host == null) return false;
+        String[] labels = host.toLowerCase(java.util.Locale.ROOT).split("\\.", -1);
+        return labels.length == 4
+                && isDnsLabel(labels[0])
+                && isDnsLabel(labels[1])
+                && "workers".equals(labels[2])
+                && "dev".equals(labels[3]);
+    }
+
+    private static boolean isDnsLabel(String label) {
+        return label != null && label.matches("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?");
     }
 
     private static boolean isDnsHostname(String host) {

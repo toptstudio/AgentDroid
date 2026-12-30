@@ -38,12 +38,15 @@ public final class SignalAccessActivity extends Activity {
     private Button blockedButton;
     private boolean blockedTab;
     private boolean destroyed;
+    private boolean darkTheme;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        darkTheme = AppAppearance.isDark(this);
+        setTheme(darkTheme ? R.style.AppThemeDark : R.style.AppThemeLight);
 
-        final int background = 0xfff4f7fb;
+        final int background = colorBackground();
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setClipToPadding(false);
@@ -57,14 +60,14 @@ public final class SignalAccessActivity extends Activity {
         addHeader(root);
         LinearLayout intro = card(root);
         TextView introText = text("Review incoming connection attempts and blocked addresses. Blocking an IP may also affect other people who share that network or VPN.");
-        introText.setTextColor(0xff617188);
+        introText.setTextColor(colorTextSecondary());
         introText.setTextSize(13);
         intro.addView(introText);
 
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         tabs.setPadding(dp(4), dp(4), dp(4), dp(4));
-        tabs.setBackground(roundRect(0xffe9eef4, 13, 0xffe9eef4));
+        tabs.setBackground(roundRect(colorTabsSurface(), 13, colorTabsSurface()));
         LinearLayout.LayoutParams tabsParams = matchWrap();
         tabsParams.topMargin = dp(14);
         root.addView(tabs, tabsParams);
@@ -79,17 +82,17 @@ public final class SignalAccessActivity extends Activity {
         blockedButton.setOnClickListener(v -> load(true));
 
         Button add = button("Block IP manually");
-        add.setBackground(roundRect(0xffe7f4f2, 12, 0xffc6e4df));
-        add.setTextColor(0xff087f78);
+        add.setBackground(roundRect(colorAccentSurface(), 12, colorAccentBorder()));
+        add.setTextColor(colorAccent());
         LinearLayout.LayoutParams addParams = matchWrap();
         addParams.topMargin = dp(12);
         root.addView(add, addParams);
         add.setOnClickListener(v -> askIp());
 
         LinearLayout statusCard = card(root);
-        statusCard.setBackground(roundRect(0xffedf6f4, 12, 0xffd8eae6));
+        statusCard.setBackground(roundRect(colorStatusSurface(), 12, colorStatusBorder()));
         status = text("Loading connection records…");
-        status.setTextColor(0xff245d57);
+        status.setTextColor(colorStatusText());
         status.setTextSize(13);
         statusCard.addView(status);
 
@@ -102,7 +105,7 @@ public final class SignalAccessActivity extends Activity {
         scroll.addView(root, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setContentView(scroll);
-        SystemBarInsets.apply(this, scroll, background, 0, 0, 0, 0, true);
+        SystemBarInsets.apply(this, scroll, background, 0, 0, 0, 0, !darkTheme);
         load(false);
     }
 
@@ -116,10 +119,10 @@ public final class SignalAccessActivity extends Activity {
 
         ImageButton back = new ImageButton(this);
         back.setImageResource(R.drawable.ic_arrow_back);
-        back.setColorFilter(0xff25364b);
+        back.setColorFilter(colorIcon());
         back.setScaleType(android.widget.ImageView.ScaleType.CENTER);
         back.setPadding(dp(12), dp(12), dp(12), dp(12));
-        back.setBackground(roundRect(Color.WHITE, 14, 0xffe4eaf1));
+        back.setBackground(roundRect(colorSurface(), 14, colorBorder()));
         back.setContentDescription("Back");
         header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         back.setOnClickListener(v -> finish());
@@ -131,13 +134,13 @@ public final class SignalAccessActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView eyebrow = text("PRIVATE CONNECTIVITY");
-        eyebrow.setTextColor(0xff087f78);
+        eyebrow.setTextColor(colorAccent());
         eyebrow.setTextSize(10);
         eyebrow.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         titleBlock.addView(eyebrow);
 
         TextView title = text("Connection history");
-        title.setTextColor(0xff172638);
+        title.setTextColor(colorTextPrimary());
         title.setTextSize(20);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         titleBlock.addView(title);
@@ -147,7 +150,7 @@ public final class SignalAccessActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14), dp(13), dp(14), dp(13));
-        card.setBackground(roundRect(Color.WHITE, 15, 0xffe5ebf2));
+        card.setBackground(roundRect(colorSurface(), 15, colorBorder()));
         LinearLayout.LayoutParams params = matchWrap();
         params.topMargin = dp(12);
         parent.addView(card, params);
@@ -164,18 +167,18 @@ public final class SignalAccessActivity extends Activity {
         button.setGravity(Gravity.CENTER);
         button.setMinHeight(dp(48));
         button.setPadding(dp(12), 0, dp(12), 0);
-        button.setBackground(roundRect(0xff087f78, 12, 0xff087f78));
+        button.setBackground(roundRect(colorAccent(), 12, colorAccent()));
         return button;
     }
 
     private void updateTabs(boolean showBlocked) {
         if (historyButton == null || blockedButton == null) return;
-        historyButton.setBackground(roundRect(showBlocked ? Color.TRANSPARENT : Color.WHITE,
-                10, showBlocked ? Color.TRANSPARENT : 0xffdce4ed));
-        historyButton.setTextColor(showBlocked ? 0xff64748b : 0xff087f78);
-        blockedButton.setBackground(roundRect(showBlocked ? Color.WHITE : Color.TRANSPARENT,
-                10, showBlocked ? 0xffdce4ed : Color.TRANSPARENT));
-        blockedButton.setTextColor(showBlocked ? 0xff087f78 : 0xff64748b);
+        historyButton.setBackground(roundRect(showBlocked ? Color.TRANSPARENT : colorSurface(),
+                10, showBlocked ? Color.TRANSPARENT : colorBorder()));
+        historyButton.setTextColor(showBlocked ? colorTabInactive() : colorAccent());
+        blockedButton.setBackground(roundRect(showBlocked ? colorSurface() : Color.TRANSPARENT,
+                10, showBlocked ? colorBorder() : Color.TRANSPARENT));
+        blockedButton.setTextColor(showBlocked ? colorAccent() : colorTabInactive());
     }
 
     private LinearLayout.LayoutParams matchWrap() {
@@ -194,7 +197,7 @@ public final class SignalAccessActivity extends Activity {
     private TextView text(String value) {
         TextView view = new TextView(this);
         view.setText(value);
-        view.setTextColor(0xff45536a);
+        view.setTextColor(colorTextSecondary());
         view.setTextSize(13);
         view.setPadding(0, dp(3), 0, dp(3));
         return view;
@@ -251,7 +254,7 @@ public final class SignalAccessActivity extends Activity {
                 }
                 if (count == 0) {
                     TextView empty = text("No records yet. New connection requests will appear here.");
-                    empty.setTextColor(0xff718198);
+                    empty.setTextColor(colorMuted());
                     empty.setPadding(dp(8), dp(20), dp(8), dp(20));
                     list.addView(empty);
                 }
@@ -268,7 +271,7 @@ public final class SignalAccessActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(15), dp(13), dp(15), dp(13));
-        card.setBackground(roundRect(Color.WHITE, 15, 0xffe5ebf2));
+        card.setBackground(roundRect(colorSurface(), 15, colorBorder()));
         LinearLayout.LayoutParams cardParams = matchWrap();
         cardParams.topMargin = dp(10);
         list.addView(card, cardParams);
@@ -279,18 +282,18 @@ public final class SignalAccessActivity extends Activity {
         card.addView(headline, matchWrap());
 
         TextView address = text(ip);
-        address.setTextColor(0xff172638);
+        address.setTextColor(colorTextPrimary());
         address.setTextSize(15);
         address.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         headline.addView(address, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView badge = text(state);
-        badge.setTextColor(showBlocked ? 0xffa63c3c : 0xff087f78);
+        badge.setTextColor(showBlocked ? colorDangerText() : colorAccent());
         badge.setTextSize(10);
         badge.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         badge.setPadding(dp(9), dp(5), dp(9), dp(5));
-        badge.setBackground(roundRect(showBlocked ? 0xffffeeee : 0xffe8f5f2,
+        badge.setBackground(roundRect(showBlocked ? colorDangerSurface() : colorAccentSurface(),
                 8, Color.TRANSPARENT));
         headline.addView(badge);
 
@@ -300,7 +303,7 @@ public final class SignalAccessActivity extends Activity {
                 + "\n" + (timestamp > 0
                 ? DateFormat.getDateTimeInstance().format(new Date(timestamp)) : "Time unavailable")
                 + "\n" + agent);
-        details.setTextColor(0xff617188);
+        details.setTextColor(colorTextSecondary());
         details.setTextSize(12);
         details.setLineSpacing(dp(2), 1f);
         LinearLayout.LayoutParams detailsParams = matchWrap();
@@ -310,8 +313,8 @@ public final class SignalAccessActivity extends Activity {
         Button action = button(showBlocked ? "Unblock IP" : "Block IP");
         action.setTextSize(12);
         if (!showBlocked) {
-            action.setBackground(roundRect(0xfffff1ef, 10, 0xffffdfd9));
-            action.setTextColor(0xffa64238);
+            action.setBackground(roundRect(colorDangerSurface(), 10, colorDangerBorder()));
+            action.setTextColor(colorDangerText());
         }
         LinearLayout.LayoutParams actionParams = matchWrap();
         actionParams.topMargin = dp(10);
@@ -389,6 +392,29 @@ public final class SignalAccessActivity extends Activity {
         if (message == null || message.trim().isEmpty()) return error.getClass().getSimpleName();
         return message.length() > 300 ? message.substring(0, 300) : message;
     }
+
+    private int themeColor(int light, int dark) {
+        return darkTheme ? dark : light;
+    }
+
+    private int colorBackground() { return themeColor(0xfff4f7fb, 0xff0a101c); }
+    private int colorSurface() { return themeColor(Color.WHITE, 0xff121c2c); }
+    private int colorTextPrimary() { return themeColor(0xff172638, 0xffe8eff8); }
+    private int colorTextSecondary() { return themeColor(0xff45536a, 0xffa5b4ca); }
+    private int colorMuted() { return themeColor(0xff718198, 0xff9aabc3); }
+    private int colorIcon() { return themeColor(0xff25364b, 0xffe1e9f5); }
+    private int colorAccent() { return themeColor(0xff087f78, 0xff52d3c2); }
+    private int colorAccentSurface() { return themeColor(0xffe7f4f2, 0xff183d40); }
+    private int colorAccentBorder() { return themeColor(0xffc6e4df, 0xff2b5a55); }
+    private int colorTabsSurface() { return themeColor(0xffe9eef4, 0xff202c40); }
+    private int colorBorder() { return themeColor(0xffe5ebf2, 0xff2b3a51); }
+    private int colorStatusSurface() { return themeColor(0xffedf6f4, 0xff173b39); }
+    private int colorStatusBorder() { return themeColor(0xffd8eae6, 0xff2b5a53); }
+    private int colorStatusText() { return themeColor(0xff245d57, 0xffa7e8df); }
+    private int colorTabInactive() { return themeColor(0xff64748b, 0xffa5b4ca); }
+    private int colorDangerText() { return themeColor(0xffa64238, 0xffff938a); }
+    private int colorDangerSurface() { return themeColor(0xffffeeee, 0xff3a252b); }
+    private int colorDangerBorder() { return themeColor(0xffffdfd9, 0xff65343c); }
 
     private int dp(int value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);

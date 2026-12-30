@@ -111,8 +111,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        SharedPreferences appearance = getSharedPreferences(PREFS, MODE_PRIVATE);
-        darkTheme = resolveDarkTheme(appearance.getString(PREF_THEME, "system"));
+        darkTheme = AppAppearance.isDark(this);
         setTheme(darkTheme ? R.style.AppThemeDark : R.style.AppThemeLight);
         configureSystemBars();
         buildInterface();
@@ -142,14 +141,6 @@ public final class MainActivity extends Activity {
         brand.setTextSize(16);
         brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         brandBar.addView(brand, new LinearLayout.LayoutParams(0, dp(34), 1f));
-        TextView localTag = new TextView(this);
-        localTag.setText("ANDROID-FIRST");
-        if (getResources().getConfiguration().screenWidthDp < 400) localTag.setVisibility(View.GONE);
-        localTag.setTextColor(Color.rgb(67, 214, 197));
-        localTag.setTextSize(10);
-        localTag.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        localTag.setGravity(Gravity.CENTER_VERTICAL);
-        brandBar.addView(localTag, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
         Button signal = smallButton("Signal", false);
         signal.setOnClickListener(v -> {
             try {
@@ -1358,13 +1349,6 @@ public final class MainActivity extends Activity {
         drawable.setCornerRadius(dp(radiusDp));
         drawable.setStroke(dp(1), colorBorder());
         return drawable;
-    }
-
-    private boolean resolveDarkTheme(String mode) {
-        if ("dark".equalsIgnoreCase(mode)) return true;
-        if ("light".equalsIgnoreCase(mode)) return false;
-        int current = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
-        return current == Configuration.UI_MODE_NIGHT_YES;
     }
 
     private void configureSystemBars() {

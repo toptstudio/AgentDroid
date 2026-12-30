@@ -31,6 +31,9 @@ bash "$ROOT/scripts/check-version-consistency.sh"
 
 SIGNAL_SETTINGS="$ROOT/src/studio/topt/agentdroid/SignalSettingsActivity.java"
 CLOUDFLARE_PROVISIONER="$ROOT/src/studio/topt/agentdroid/bridge/CloudflareProvisioner.java"
+MAIN_ACTIVITY="$ROOT/src/studio/topt/agentdroid/MainActivity.java"
+PAGE_INSPECTOR="$ROOT/src/studio/topt/agentdroid/browser/PageInspector.java"
+SIGNAL_CLIENT="$ROOT/src/studio/topt/agentdroid/bridge/SignalBridgeClient.java"
 if ! grep -q '"/user/tokens/verify"' "$CLOUDFLARE_PROVISIONER"; then
     echo 'Cloudflare deployment must verify the API token before provisioning resources.' >&2
     exit 1
@@ -48,7 +51,28 @@ if ! grep -q 'verifyCloudflareAccess()' "$SIGNAL_SETTINGS"; then
     exit 1
 fi
 if grep -nE 'accessUrl[.]setText[(].*(/secret=|saved|controlCode|privateUrl|[+][[:space:]]*code)' "$SIGNAL_SETTINGS"; then
-    echo 'A private Signal URL must be redacted in UI text; construct the real URL only for explicit copy actions.' >&2
+    echo 'Private Signal URL material must never be rendered in a TextView; build it only for an explicit copy action.' >&2
+    exit 1
+fi
+if grep -n 'redactedPrivateUrl' "$SIGNAL_SETTINGS"; then
+    echo 'Remove masked private URL previews from Signal UI.' >&2
+    exit 1
+fi
+if grep -q 'ANDROID-FIRST' "$MAIN_ACTIVITY"; then
+    echo 'The obsolete ANDROID-FIRST home label must remain removed.' >&2
+    exit 1
+fi
+if ! grep -q 'WebView returned no page snapshot' "$PAGE_INSPECTOR"; then
+    echo 'Page inspection must safely handle null JavaScript evaluation results.' >&2
+    exit 1
+fi
+if ! grep -q 'isCloudflareWorkersHostname(host)' "$SIGNAL_CLIENT"; then
+    echo 'Signal bridge URLs must be restricted to the pinned Cloudflare Workers domain.' >&2
+    exit 1
+fi
+if ! grep -q 'android:networkSecurityConfig="@xml/network_security_config"' "$ROOT/AndroidManifest.xml" \
+        || ! grep -q '<pin-set' "$ROOT/res/xml/network_security_config.xml"; then
+    echo 'Android Network Security Config must enforce certificate pins for Cloudflare endpoints.' >&2
     exit 1
 fi
 if grep -nE 'controlCode[.]setText[(]saved[)]' "$SIGNAL_SETTINGS"; then

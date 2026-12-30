@@ -43,6 +43,7 @@ import studio.topt.agentdroid.security.BridgeCredentialStore;
 public final class SignalSettingsActivity extends Activity {
     private static final String PREFS = "agentdroid_settings";
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private boolean darkTheme;
     private EditText baseUrl;
     private EditText controlCode;
     private EditText setupCode;
@@ -60,16 +61,18 @@ public final class SignalSettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        darkTheme = AppAppearance.isDark(this);
+        setTheme(darkTheme ? R.style.AppThemeDark : R.style.AppThemeLight);
         buildScreen();
         loadSavedValues();
         installPersistenceListeners();
     }
 
     private void buildScreen() {
-        final int background = 0xfff4f7fb;
-        final int primary = 0xff172638;
-        final int secondary = 0xff617188;
-        final int accent = 0xff087f78;
+        final int background = colorBackground();
+        final int primary = colorTextPrimary();
+        final int secondary = colorTextSecondary();
+        final int accent = colorAccent();
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -122,7 +125,7 @@ public final class SignalSettingsActivity extends Activity {
         verifyCloudflareButton = button("Verify Cloudflare access");
         verifyCloudflareButton.setTextSize(13);
         verifyCloudflareButton.setTextColor(accent);
-        verifyCloudflareButton.setBackground(roundRect(0xffe7f4f2, 12, 0xffc6e4df));
+        verifyCloudflareButton.setBackground(roundRect(colorAccentSurface(), 12, colorAccentBorder()));
         LinearLayout.LayoutParams verifyParams = matchWrap();
         verifyParams.topMargin = dp(8);
         hostingCard.addView(verifyCloudflareButton, verifyParams);
@@ -137,7 +140,7 @@ public final class SignalSettingsActivity extends Activity {
 
         Button cloudflareHelp = button("Cloudflare token permissions");
         cloudflareHelp.setTextColor(accent);
-        cloudflareHelp.setBackground(roundRect(0xffe7f4f2, 12, 0xffc6e4df));
+        cloudflareHelp.setBackground(roundRect(colorAccentSurface(), 12, colorAccentBorder()));
         cloudflareHelp.setTextSize(12);
         LinearLayout.LayoutParams helpParams = matchWrap();
         helpParams.topMargin = dp(6);
@@ -176,7 +179,7 @@ public final class SignalSettingsActivity extends Activity {
         Button setupGuide = button("How to connect Cloudflare");
         setupGuide.setTextSize(13);
         setupGuide.setTextColor(accent);
-        setupGuide.setBackground(roundRect(0xffe7f4f2, 12, 0xffc6e4df));
+        setupGuide.setBackground(roundRect(colorAccentSurface(), 12, colorAccentBorder()));
         LinearLayout.LayoutParams guideParams = matchWrap();
         guideParams.topMargin = dp(6);
         serverCard.addView(setupGuide, guideParams);
@@ -194,7 +197,7 @@ public final class SignalSettingsActivity extends Activity {
         codeCard.addView(codeNote);
 
         Button generate = button("Generate new 12-digit code");
-        generate.setBackground(roundRect(0xffe7f4f2, 12, 0xffc6e4df));
+        generate.setBackground(roundRect(colorAccentSurface(), 12, colorAccentBorder()));
         generate.setTextColor(accent);
         LinearLayout.LayoutParams generateParams = matchWrap();
         generateParams.topMargin = dp(8);
@@ -219,20 +222,20 @@ public final class SignalSettingsActivity extends Activity {
         pairButton.setOnClickListener(v -> pair());
 
         LinearLayout statusCard = card(root);
-        statusCard.setBackground(roundRect(0xffedf6f4, 12, 0xffd8eae6));
+        statusCard.setBackground(roundRect(colorStatusSurface(), 12, colorStatusBorder()));
         status = text("Not paired yet.");
-        status.setTextColor(0xff245d57);
+        status.setTextColor(colorStatusText());
         status.setTextSize(13);
         statusCard.addView(status);
 
         LinearLayout urlCard = card(root);
         urlCard.addView(sectionHeading("PRIVATE CONNECTION URL"));
-        accessUrl = text("Pair this app to create your private URL.");
+        accessUrl = text("Private access URL is hidden. Use Copy private URL only when you need the link.");
         accessUrl.setTextColor(primary);
         accessUrl.setTextSize(13);
         accessUrl.setTextIsSelectable(false);
         accessUrl.setPadding(dp(12), dp(12), dp(12), dp(12));
-        accessUrl.setBackground(roundRect(0xfff4f7fb, 10, 0xffe3eaf2));
+        accessUrl.setBackground(roundRect(colorBackground(), 10, colorBorder()));
         urlCard.addView(accessUrl, matchWrap());
 
         LinearLayout actions = new LinearLayout(this);
@@ -244,7 +247,7 @@ public final class SignalSettingsActivity extends Activity {
 
         Button history = button("Connection history");
         history.setTextSize(12);
-        history.setBackground(roundRect(0xffe7f4f2, 12, 0xffc6e4df));
+        history.setBackground(roundRect(colorAccentSurface(), 12, colorAccentBorder()));
         history.setTextColor(accent);
         actions.addView(history, new LinearLayout.LayoutParams(0, dp(50), 1f));
         history.setOnClickListener(v -> {
@@ -264,19 +267,19 @@ public final class SignalSettingsActivity extends Activity {
         copy.setOnClickListener(v -> copyAccessUrl());
 
         LinearLayout securityCard = card(root);
-        securityCard.setBackground(roundRect(0xfffff6e8, 12, 0xffffe6c2));
+        securityCard.setBackground(roundRect(colorWarningSurface(), 12, colorWarningBorder()));
         TextView securityTitle = sectionHeading("APPROVAL IS ALWAYS REQUIRED");
-        securityTitle.setTextColor(0xff8b5514);
+        securityTitle.setTextColor(colorWarningTitle());
         securityCard.addView(securityTitle);
         TextView warning = text("The 20-digit challenge must be entered here and explicitly accepted. Acceptance grants one 12-hour session. Rejecting permanently denies that request. This verifies the approved browser session, not the requester's real-world identity.");
-        warning.setTextColor(0xff80521d);
+        warning.setTextColor(colorWarningText());
         warning.setTextSize(13);
         securityCard.addView(warning);
 
         scroll.addView(root, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setContentView(scroll);
-        SystemBarInsets.apply(this, scroll, background, 0, 0, 0, 0, true);
+        SystemBarInsets.apply(this, scroll, background, 0, 0, 0, 0, !darkTheme);
     }
 
     private void addHeader(LinearLayout parent, String title, String eyebrow) {
@@ -289,10 +292,10 @@ public final class SignalSettingsActivity extends Activity {
 
         ImageButton back = new ImageButton(this);
         back.setImageResource(R.drawable.ic_arrow_back);
-        back.setColorFilter(0xff25364b);
+        back.setColorFilter(colorIcon());
         back.setScaleType(android.widget.ImageView.ScaleType.CENTER);
         back.setPadding(dp(12), dp(12), dp(12), dp(12));
-        back.setBackground(roundRect(Color.WHITE, 14, 0xffe4eaf1));
+        back.setBackground(roundRect(colorSurface(), 14, colorBorder()));
         back.setContentDescription("Back");
         header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         back.setOnClickListener(v -> finish());
@@ -304,13 +307,13 @@ public final class SignalSettingsActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView overline = text(eyebrow);
-        overline.setTextColor(0xff087f78);
+        overline.setTextColor(colorAccent());
         overline.setTextSize(10);
         overline.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         titleBlock.addView(overline);
 
         TextView heading = text(title);
-        heading.setTextColor(0xff172638);
+        heading.setTextColor(colorTextPrimary());
         heading.setTextSize(20);
         heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         titleBlock.addView(heading);
@@ -320,7 +323,7 @@ public final class SignalSettingsActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14), dp(14), dp(14), dp(14));
-        card.setBackground(roundRect(Color.WHITE, 16, 0xffe5ebf2));
+        card.setBackground(roundRect(colorSurface(), 16, colorBorder()));
         LinearLayout.LayoutParams params = matchWrap();
         params.topMargin = dp(14);
         parent.addView(card, params);
@@ -329,7 +332,7 @@ public final class SignalSettingsActivity extends Activity {
 
     private TextView sectionHeading(String value) {
         TextView heading = text(value);
-        heading.setTextColor(0xff718198);
+        heading.setTextColor(colorMuted());
         heading.setTextSize(10);
         heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         heading.setPadding(0, 0, 0, dp(8));
@@ -354,7 +357,7 @@ public final class SignalSettingsActivity extends Activity {
         baseUrl.setText(prefs.getString("signal_bridge_url", ""));
         prefs.edit().remove("signal_cloudflare_account_id").apply();
         String base = SignalBridgeClient.normalizeBaseUrl(baseUrl.getText().toString());
-        if (base != null) accessUrl.setText(redactedPrivateUrl(base));
+        if (base != null) accessUrl.setText("Private access URL is hidden. Use Copy private URL only when you need the link.");
         try {
             if (BridgeCredentialStore.hasControlCode(this)) {
                 status.setText(BridgeCredentialStore.hasDeviceToken(this)
@@ -363,7 +366,7 @@ public final class SignalSettingsActivity extends Activity {
                 if (workerStatus != null) workerStatus.setText("Saved Worker URL found. Test the connection to check its deployment and D1 database.");
             }
         } catch (Exception e) {
-            status.setText("Could not read encrypted bridge credentials: " + e.getMessage());
+            status.setText("Could not read encrypted bridge credentials. Re-enter the control code and pair this device again.");
         }
     }
 
@@ -376,7 +379,7 @@ public final class SignalSettingsActivity extends Activity {
                 if (base == null) {
                     if (workerStatus != null) {
                         workerStatus.setText("Enter the full HTTPS workers.dev address, then test it.");
-                        workerStatus.setTextColor(0xff617188);
+                        workerStatus.setTextColor(colorTextSecondary());
                     }
                     return;
                 }
@@ -391,7 +394,7 @@ public final class SignalSettingsActivity extends Activity {
                     status.setText("Server address changed. Pair this device with the new Worker URL.");
                     if (workerStatus != null) {
                         workerStatus.setText("Address changed. Test this Worker before pairing.");
-                        workerStatus.setTextColor(0xff617188);
+                        workerStatus.setTextColor(colorTextSecondary());
                     }
                 }
                 prefs.edit().putString("signal_bridge_url", base).apply();
@@ -514,7 +517,7 @@ public final class SignalSettingsActivity extends Activity {
         }
         testWorkerButton.setEnabled(false);
         workerStatus.setText("Checking the Worker and its D1 database…");
-        workerStatus.setTextColor(0xff617188);
+        workerStatus.setTextColor(colorTextSecondary());
         executor.execute(() -> {
             try {
                 JSONObject response = SignalBridgeClient.checkHealth(base);
@@ -526,19 +529,19 @@ public final class SignalSettingsActivity extends Activity {
                 if ("ready".equals(database) && "ready".equals(schema)
                         && "configured".equals(secret)) {
                     message = "CONNECTED · Worker online · D1 ready · pairing secret configured.";
-                    color = 0xff18734a;
+                    color = colorSuccess();
                 } else if ("ready".equals(database) && "ready".equals(schema) && "missing".equals(secret)) {
                     message = "Worker and D1 are online, but SETUP_CODE is missing. Run: npx wrangler secret put SETUP_CODE";
-                    color = 0xff9a6415;
+                    color = colorWarningTitle();
                 } else if ("incomplete".equals(schema)) {
                     message = "D1 is reachable, but one or more migrations are missing. Run: npx wrangler d1 migrations apply agentdroid-signal --remote";
-                    color = 0xffb54742;
+                    color = colorError();
                 } else if ("unavailable".equals(database)) {
                     message = "Worker is deployed, but D1 is unavailable. Check the database ID, DB binding and migrations.";
-                    color = 0xffb54742;
+                    color = colorError();
                 } else {
                     message = "The URL responded, but this is not the AgentDroid Signal Worker health endpoint.";
-                    color = 0xffb54742;
+                    color = colorError();
                 }
                 final String result = message;
                 final int resultColor = color;
@@ -553,7 +556,7 @@ public final class SignalSettingsActivity extends Activity {
                 runOnUiThread(() -> {
                     testWorkerButton.setEnabled(true);
                     workerStatus.setText(message);
-                    workerStatus.setTextColor(0xffb54742);
+                    workerStatus.setTextColor(colorError());
                 });
             }
         });
@@ -616,7 +619,7 @@ public final class SignalSettingsActivity extends Activity {
         verifyCloudflareButton.setEnabled(false);
         deployCloudflareButton.setEnabled(false);
         cloudflareDeployStatus.setText("Running read-only Cloudflare token and account checks…");
-        cloudflareDeployStatus.setTextColor(0xff617188);
+        cloudflareDeployStatus.setTextColor(colorTextSecondary());
 
         executor.execute(() -> {
             try {
@@ -624,14 +627,14 @@ public final class SignalSettingsActivity extends Activity {
                         runOnUiThread(() -> cloudflareDeployStatus.setText(message)));
                 runOnUiThread(() -> {
                     cloudflareDeployStatus.setText("ACCESS VERIFIED · The token is active and the selected account, D1 and Workers access checks passed. No Cloudflare resources were created or changed. You can now host AgentDroid.");
-                    cloudflareDeployStatus.setTextColor(0xff087f78);
+                    cloudflareDeployStatus.setTextColor(colorAccent());
                 });
             } catch (Exception error) {
                 String detail = safeError(error);
                 runOnUiThread(() -> {
                     cloudflareDeployStatus.setText("ACCESS CHECK FAILED · " + detail
                             + "\nNo Cloudflare resources were created or changed.");
-                    cloudflareDeployStatus.setTextColor(0xffb54742);
+                    cloudflareDeployStatus.setTextColor(colorError());
                 });
             } finally {
                 runOnUiThread(() -> {
@@ -714,7 +717,7 @@ public final class SignalSettingsActivity extends Activity {
         } catch (Exception storageError) {
             cloudflareDeployStatus.setText("Could not prepare encrypted Cloudflare deployment settings: "
                     + storageError.getClass().getSimpleName());
-            cloudflareDeployStatus.setTextColor(0xffb54742);
+            cloudflareDeployStatus.setTextColor(colorError());
             return;
         }
         cloudflareApiToken.setText("");
@@ -723,7 +726,7 @@ public final class SignalSettingsActivity extends Activity {
         if (verifyCloudflareButton != null) verifyCloudflareButton.setEnabled(false);
         if (pairButton != null) pairButton.setEnabled(false);
         cloudflareDeployStatus.setText("Starting secure Cloudflare deployment…");
-        cloudflareDeployStatus.setTextColor(0xff617188);
+        cloudflareDeployStatus.setTextColor(colorTextSecondary());
 
         executor.execute(() -> {
             CloudflareProvisioner.Deployment deployment = null;
@@ -743,7 +746,7 @@ public final class SignalSettingsActivity extends Activity {
                 runOnUiThread(() -> {
                     baseUrl.setText(deployed.baseUrl);
                     setupCode.setText(deployed.setupCode);
-                    accessUrl.setText(redactedPrivateUrl(deployed.baseUrl));
+                    accessUrl.setText("Private access URL is hidden. Use Copy private URL only when you need the link.");
                     status.setText("Cloudflare Worker deployed. Pairing this phone…");
                     cloudflareDeployStatus.setText("Worker and D1 are online. Pairing this Android device…");
                 });
@@ -769,7 +772,7 @@ public final class SignalSettingsActivity extends Activity {
                 runOnUiThread(() -> {
                     baseUrl.setText(deployed.baseUrl);
                     setupCode.setText("");
-                    accessUrl.setText(redactedPrivateUrl(deployed.baseUrl));
+                    accessUrl.setText("Private access URL is hidden. Use Copy private URL only when you need the link.");
                     status.setText("PAIRED · Cloudflare Worker · D1 database · device token encrypted on this phone.");
                     cloudflareDeployStatus.setText("HOSTED AND CONNECTED · " + deployed.baseUrl
                             + "\nDatabase: " + deployed.databaseName
@@ -791,7 +794,7 @@ public final class SignalSettingsActivity extends Activity {
                     } else {
                         cloudflareDeployStatus.setText("Cloudflare deployment failed: " + detail);
                     }
-                    cloudflareDeployStatus.setTextColor(0xffb54742);
+                    cloudflareDeployStatus.setTextColor(colorError());
                 });
             } finally {
                 runOnUiThread(() -> {
@@ -810,10 +813,6 @@ public final class SignalSettingsActivity extends Activity {
         code.append((char) ('1' + random.nextInt(9)));
         while (code.length() < 12) code.append((char) ('0' + random.nextInt(10)));
         return code.toString();
-    }
-
-    private String redactedPrivateUrl(String normalizedBase) {
-        return normalizedBase + "/secret=••••••••••••/";
     }
 
     private void copyAccessUrl() {
@@ -850,7 +849,7 @@ public final class SignalSettingsActivity extends Activity {
     private TextView label(String value) {
         TextView view = text(value);
         view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        view.setTextColor(0xff34445a);
+        view.setTextColor(colorLabel());
         view.setPadding(0, dp(10), 0, dp(5));
         return view;
     }
@@ -858,7 +857,7 @@ public final class SignalSettingsActivity extends Activity {
     private TextView text(String value) {
         TextView view = new TextView(this);
         view.setText(value);
-        view.setTextColor(0xff45536a);
+        view.setTextColor(colorTextSecondary());
         view.setTextSize(13);
         view.setPadding(0, dp(5), 0, dp(5));
         return view;
@@ -868,12 +867,12 @@ public final class SignalSettingsActivity extends Activity {
         EditText edit = new EditText(this);
         edit.setSingleLine(true);
         edit.setTextSize(14);
-        edit.setTextColor(0xff182638);
-        edit.setHintTextColor(0xff8491a3);
+        edit.setTextColor(colorTextPrimary());
+        edit.setHintTextColor(colorHint());
         edit.setHint(hint);
         edit.setInputType(inputType);
         edit.setPadding(dp(12), 0, dp(12), 0);
-        edit.setBackground(roundRect(0xfff8fafc, 11, 0xffdfe6ee));
+        edit.setBackground(roundRect(colorField(), 11, colorBorder()));
         edit.setMinHeight(dp(52));
         return edit;
     }
@@ -888,9 +887,36 @@ public final class SignalSettingsActivity extends Activity {
         button.setGravity(Gravity.CENTER);
         button.setMinHeight(dp(50));
         button.setPadding(dp(12), 0, dp(12), 0);
-        button.setBackground(roundRect(0xff087f78, 12, 0xff087f78));
+        button.setBackground(roundRect(colorAccent(), 12, colorAccent()));
         return button;
     }
+
+    private int themeColor(int light, int dark) {
+        return darkTheme ? dark : light;
+    }
+
+    private int colorBackground() { return themeColor(0xfff4f7fb, 0xff0a101c); }
+    private int colorSurface() { return themeColor(Color.WHITE, 0xff121c2c); }
+    private int colorField() { return themeColor(0xfff8fafc, 0xff1b283b); }
+    private int colorTextPrimary() { return themeColor(0xff172638, 0xffe8eff8); }
+    private int colorTextSecondary() { return themeColor(0xff45536a, 0xffa5b4ca); }
+    private int colorLabel() { return themeColor(0xff34445a, 0xffd7e2f0); }
+    private int colorHint() { return themeColor(0xff8491a3, 0xff899ab2); }
+    private int colorMuted() { return themeColor(0xff718198, 0xff9aabc3); }
+    private int colorIcon() { return themeColor(0xff25364b, 0xffe1e9f5); }
+    private int colorAccent() { return themeColor(0xff087f78, 0xff52d3c2); }
+    private int colorAccentSurface() { return themeColor(0xffe7f4f2, 0xff183d40); }
+    private int colorAccentBorder() { return themeColor(0xffc6e4df, 0xff2b5a55); }
+    private int colorBorder() { return themeColor(0xffe5ebf2, 0xff2b3a51); }
+    private int colorStatusSurface() { return themeColor(0xffedf6f4, 0xff173b39); }
+    private int colorStatusBorder() { return themeColor(0xffd8eae6, 0xff2b5a53); }
+    private int colorStatusText() { return themeColor(0xff245d57, 0xffa7e8df); }
+    private int colorSuccess() { return themeColor(0xff18734a, 0xff75d6a6); }
+    private int colorWarningSurface() { return themeColor(0xfffff6e8, 0xff3a2e1c); }
+    private int colorWarningBorder() { return themeColor(0xffffe6c2, 0xff614927); }
+    private int colorWarningTitle() { return themeColor(0xff8b5514, 0xfff4ca7b); }
+    private int colorWarningText() { return themeColor(0xff80521d, 0xffe8d09d); }
+    private int colorError() { return themeColor(0xffb54742, 0xffff8a80); }
 
     private int dp(int value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
