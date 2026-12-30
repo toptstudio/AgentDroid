@@ -232,4 +232,34 @@ if ! grep -q '"max_tool_calls", 2' "$APK_ROOT/src/studio/topt/agentdroid/agent/C
     exit 1
 fi
 
+if ! grep -q 'public static String enableAiCrawling' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq '"/zones/" + zoneId + "/bot_management"' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq '"/zones?name=" + zoneName' "$CLOUDFLARE_PROVISIONER"; then
+    echo 'AI website access must resolve a Cloudflare zone and use its Bot Management API.' >&2
+    exit 1
+fi
+if ! grep -Fq 'update.put("ai_user", "disabled")' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq 'update.put("ai_search", "disabled")' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq 'update.put("crawler_protection", "disabled")' "$CLOUDFLARE_PROVISIONER"; then
+    echo 'AI crawling access must explicitly allow agent/search traffic and disable the AI link-maze deterrent.' >&2
+    exit 1
+fi
+if ! grep -Fq '"ai_training"' "$CLOUDFLARE_PROVISIONER" \
+        || grep -Eq 'put\("ai_training",[[:space:]]*"disabled"\)' "$CLOUDFLARE_PROVISIONER"; then
+    echo 'AI website access must preserve the existing AI training preference.' >&2
+    exit 1
+fi
+if ! grep -Fq 'button("Enable AI crawling access")' "$SIGNAL_SETTINGS" \
+        || ! grep -Fq 'CloudflareProvisioner.enableAiCrawling(domain, token' "$SIGNAL_SETTINGS" \
+        || ! grep -Fq 'setTitle("Allow AI crawling for this website?")' "$SIGNAL_SETTINGS"; then
+    echo 'Signal settings must provide a separately confirmed AI crawling access action.' >&2
+    exit 1
+fi
+if ! grep -Fq 'Zone: Zone Read' "$SIGNAL_SETTINGS" \
+        || ! grep -Fq 'Zone: Bot Management Read' "$SIGNAL_SETTINGS" \
+        || ! grep -Fq 'Zone: Bot Management Write' "$SIGNAL_SETTINGS"; then
+    echo 'The AI crawling setup guide must document its least-privilege Cloudflare token permissions.' >&2
+    exit 1
+fi
+
 printf 'Source policy checks passed.\n'

@@ -8,6 +8,8 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.net.IDN;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.HashSet;
@@ -103,6 +105,161 @@ public final class CloudflareProvisioner {
         } catch (CloudflareApiException error) {
             if (error.status != 404) throw error;
         }
+    }
+
+
+    public static String enableAiCrawling(String domain, String apiToken,
+                                          ProgressListener listener) throws Exception {
+        String zoneName = normalizeZoneName(domain);
+        String token = normalizeApiToken(apiToken);
+
+        progress(listener, "Finding " + zoneName + " in your Cloudflare zones…");
+        JSONObject zonesResponse = apiJson("GET",
+                "/zones?name=" + zoneName + "&per_page=20&page=1", token, null);
+        JSONArray zones = zonesResponse.optJSONArray("result");
+        JSONObject zone = null;
+        if (zones != null) {
+            for (int i = 0; i < zones.length(); i++) {
+                JSONObject candidate = zones.optJSONObject(i);
+                if (candidate != null && zoneName.equalsIgnoreCase(candidate.optString("name", ""))) {
+                    if (zone != null) {
+                        throw new IllegalStateException("Cloudflare returned more than one matching zone. Select the exact root domain and try again.");
+                    }
+                    zone = candidate;
+                }
+            }
+        }
+        if (zone == null) {
+            throw new IllegalStateException("Cloudflare could not find the exact zone " + zoneName
+                    + ". Enter the root domain that appears in your Cloudflare Websites list, and check that the API token has Zone Read permission.");
+        }
+        String zoneId = zone.optString("id", "").toLowerCase(java.util.Locale.ROOT);
+        if (!zoneId.matches("[a-f0-9]{32}")) {
+            throw new IllegalStateException("Cloudflare returned an invalid zone ID for " + zoneName + ".");
+        }
+
+        progress(listener, "Reading the current AI access settings for " + zoneName + "…");
+        JSONObject currentResponse = apiJson("GET",
+                "/zones/" + zoneId + "/bot_management", token, null);
+        JSONObject current = currentResponse.optJSONObject("result");
+        if (current == null) {
+            throw new IllegalStateException("Cloudflare did not return the current Bot Management settings for " + zoneName + ".");
+        }
+
+        JSONObject update = copyWritableBotManagementSettings(current);
+        JSONObject agents = current.optJSONObject("ai_agents");
+        agents = agents == null ? new JSONObject() : new JSONObject(agents.toString());
+        String[] personalAgents = {
+                "openai_agent", "anthropic_agent", "google_agent", "instinct", "muse"
+        };
+        for (String agent : personalAgents) agents.put(agent, "disabled");
+
+        update.put("ai_user", "disabled");
+        update.put("ai_search", "disabled");
+        update.put("ai_agents", agents);
+        update.put("crawler_protection", "disabled");
+        if (update.has("ai_bots_protection")) {
+            update.put("ai_bots_protection", "disabled");
+        }
+
+        progress(listener, "Allowing AI agents and search crawlers while preserving your AI training policy…");
+        apiJson("PUT", "/zones/" + zoneId + "/bot_management", token, update);
+
+        progress(listener, "Verifying the updated Cloudflare AI access settings…");
+        JSONObject verifiedResponse = apiJson("GET",
+                "/zones/" + zoneId + "/bot_management", token, null);
+        JSONObject verified = verifiedResponse.optJSONObject("result");
+        if (verified == null
+                || !"disabled".equalsIgnoreCase(verified.optString("ai_user", ""))
+                || !"disabled".equalsIgnoreCase(verified.optString("ai_search",
+                        verified.optString("aisearch", "")))
+                || !"disabled".equalsIgnoreCase(verified.optString("crawler_protection", ""))) {
+            throw new IllegalStateException("Cloudflare accepted the update but did not confirm that AI agents, search crawlers and crawler protection are set to Allow. Review the zone's Bot Management settings.");
+        }
+        JSONObject verifiedAgents = verified.optJSONObject("ai_agents");
+        if (verifiedAgents == null) {
+            throw new IllegalStateException("Cloudflare did not return the personal AI agent policies for verification.");
+        }
+        for (String agent : personalAgents) {
+            if (!"disabled".equalsIgnoreCase(verifiedAgents.optString(agent, ""))) {
+                throw new IllegalStateException("Cloudflare did not confirm the Allow setting for " + agent + ".");
+            }
+        }
+        if (verified.has("ai_bots_protection")
+                && !"disabled".equalsIgnoreCase(verified.optString("ai_bots_protection", ""))) {
+            throw new IllegalStateException("Cloudflare's legacy AI crawler protection remains enabled. Review the zone's AI crawler settings.");
+        }
+
+        return "AI agents and AI search crawlers are allowed for " + zoneName
+                + ". AI model-training preferences and unrelated security settings were preserved.";
+    }
+
+    private static JSONObject copyWritableBotManagementSettings(JSONObject current) throws Exception {
+        String[] writableKeys = {
+                "ai_agents", "ai_bots_protection", "ai_search", "ai_training", "ai_user",
+                "auto_update_model", "bot_preference_sync_enabled", "cf_robots_variant",
+                "content_bots_protection", "crawler_protection", "enable_js", "fight_mode",
+                "is_robots_txt_managed", "jsd_api_results_enabled", "optimize_wordpress",
+                "sbfm_definitely_automated", "sbfm_likely_automated",
+                "sbfm_static_resource_protection", "sbfm_verified_bots", "suppress_session_score"
+        };
+        JSONObject result = new JSONObject();
+        for (String key : writableKeys) {
+            if (current.has(key) && !current.isNull(key)) {
+                result.put(key, current.get(key));
+            }
+        }
+        return result;
+    }
+
+    private static String normalizeZoneName(String value) throws Exception {
+        String input = value == null ? "" : value.trim();
+        if (input.isEmpty() || input.length() > 2048) {
+            throw new IllegalArgumentException("Enter the root domain from your Cloudflare Websites list, for example example.com.");
+        }
+        if (input.regionMatches(true, 0, "https://", 0, 8)
+                || input.regionMatches(true, 0, "http://", 0, 7)) {
+            URL url = new URL(input);
+            if (url.getUserInfo() != null || url.getHost() == null || url.getHost().isEmpty()) {
+                throw new IllegalArgumentException("Enter a valid public website domain without a username or password.");
+            }
+            input = url.getHost();
+        } else {
+            if (input.contains("://")) {
+                throw new IllegalArgumentException("Use a domain name or an HTTP/HTTPS website URL.");
+            }
+            int pathStart = input.indexOf('/');
+            if (pathStart >= 0) input = input.substring(0, pathStart);
+            if (input.indexOf(':') >= 0 || input.indexOf('@') >= 0
+                    || input.indexOf('?') >= 0 || input.indexOf('#') >= 0) {
+                throw new IllegalArgumentException("Enter only the root domain, without a port or credentials.");
+            }
+        }
+        input = input.toLowerCase(java.util.Locale.ROOT);
+        if (input.startsWith("www.")) input = input.substring(4);
+        if (input.endsWith(".")) input = input.substring(0, input.length() - 1);
+        String domain;
+        try {
+            domain = IDN.toASCII(input, IDN.USE_STD3_ASCII_RULES)
+                    .toLowerCase(java.util.Locale.ROOT);
+        } catch (IllegalArgumentException invalidDomain) {
+            throw new IllegalArgumentException("The website domain is not valid.");
+        }
+        if (domain.length() > 253 || domain.indexOf('.') < 1
+                || domain.matches("[0-9.]+")) {
+            throw new IllegalArgumentException("Enter a Cloudflare root domain such as example.com, not an IP address.");
+        }
+        String[] labels = domain.split("\\.", -1);
+        if (labels.length < 2 || labels[labels.length - 1].length() < 2) {
+            throw new IllegalArgumentException("Enter a valid Cloudflare root domain such as example.com.");
+        }
+        for (String label : labels) {
+            if (label.isEmpty() || label.length() > 63
+                    || !label.matches("[a-z0-9](?:[a-z0-9-]*[a-z0-9])?")) {
+                throw new IllegalArgumentException("The website domain contains an invalid name segment.");
+            }
+        }
+        return domain;
     }
 
     public static Deployment deploy(Context context, String accountId, String apiToken,
@@ -405,7 +562,7 @@ public final class CloudflareProvisioner {
         if (status == 401) {
             message = "Cloudflare rejected the API token (HTTP 401). Use an active API Token, not a Global API Key. Paste the full token and check that it has not expired or been restricted to a different client IP.";
         } else if (status == 403) {
-            message = "Cloudflare authenticated the token but denied this operation (HTTP 403). Check that the token is scoped to this exact account and includes D1: Write and Workers Scripts: Write. Your Cloudflare user must also have access to the account.";
+            message = "Cloudflare authenticated the token but denied this operation (HTTP 403). For hosting, check D1: Write and Workers Scripts: Write. For AI crawler access, add Zone Read, Bot Management Read and Bot Management Write for the target zone. Your Cloudflare user must also have access to the account.";
         } else if (status == 404) {
             message = "Cloudflare could not find the requested account or resource (HTTP 404). Check the Account ID and confirm the resource exists.";
         } else {

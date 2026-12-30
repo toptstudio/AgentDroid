@@ -35,6 +35,20 @@ No computer, Node.js, npm installation, Wrangler login, manual database ID edit,
 
 Cloudflare may apply account-plan usage limits or charges. Keep AgentDroid open until deployment and device pairing finish. The phone must be online during provisioning.
 
+### Allow AI website access from AgentDroid (optional)
+
+After saving a Cloudflare token on the phone, open **Signal settings → AI Website Access → Enable AI crawling access**. Enter the exact root domain shown in the Cloudflare Websites list and review the confirmation before applying the change.
+
+For this optional feature, add these Zone permissions to the same scoped API token, limited to the target zone:
+
+- **Zone Read**
+- **Bot Management Read**
+- **Bot Management Write**
+
+The app finds the zone, reads its current Bot Management configuration, updates the AI assistant/agent and AI search policies to the allow state, permits the supported Personal Agents, and verifies the result. It disables Cloudflare's AI crawler link-maze protection for that zone. Existing Bot Management settings are read first and preserved where writable; the AI model-training policy is deliberately left unchanged.
+
+This is a zone-level preference, not a universal bypass. Other WAF/custom rules, rate limits, authentication requirements, origin controls and the website itself can still deny access. The setting cannot authorize crawlers on domains that are not in the user's Cloudflare account.
+
 ### Manual deployment (optional)
 
 Use this route only when you prefer to deploy from a computer or are not using the app's automatic host setup. Prerequisites: Cloudflare account, Node.js/npm and Wrangler.

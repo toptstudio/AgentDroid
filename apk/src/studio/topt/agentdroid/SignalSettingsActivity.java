@@ -63,6 +63,8 @@ public final class SignalSettingsActivity extends Activity {
     private Button verifyCloudflareButton;
     private Button deployCloudflareButton;
     private TextView cloudflareDeployStatus;
+    private Button enableAiCrawlingButton;
+    private TextView aiCrawlingStatus;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -157,6 +159,33 @@ public final class SignalSettingsActivity extends Activity {
         cloudflareDeployStatus.setTextColor(secondary);
         cloudflareDeployStatus.setTextSize(12);
         hostingCard.addView(cloudflareDeployStatus);
+
+        LinearLayout aiAccessCard = card(root);
+        aiAccessCard.addView(sectionHeading("AI WEBSITE ACCESS"));
+        TextView aiAccessNote = text("Enable AI assistant and search-crawler access for a website managed in your Cloudflare account. AgentDroid applies the change directly through the Cloudflare API. AI model-training preferences and unrelated security settings are preserved.");
+        aiAccessNote.setTextColor(secondary);
+        aiAccessCard.addView(aiAccessNote);
+
+        enableAiCrawlingButton = button("Enable AI crawling access");
+        enableAiCrawlingButton.setTextSize(14);
+        LinearLayout.LayoutParams aiAccessParams = matchWrap();
+        aiAccessParams.topMargin = dp(8);
+        aiAccessCard.addView(enableAiCrawlingButton, aiAccessParams);
+        enableAiCrawlingButton.setOnClickListener(v -> requestAiCrawlingAccess());
+
+        aiCrawlingStatus = text("Not enabled. Tap the button to select a Cloudflare root domain and review the changes before applying them.");
+        aiCrawlingStatus.setTextColor(secondary);
+        aiCrawlingStatus.setTextSize(12);
+        aiAccessCard.addView(aiCrawlingStatus);
+
+        Button aiAccessHelp = button("AI access token permissions");
+        aiAccessHelp.setTextColor(accent);
+        aiAccessHelp.setBackground(roundRect(colorAccentSurface(), 12, colorAccentBorder()));
+        aiAccessHelp.setTextSize(12);
+        LinearLayout.LayoutParams aiHelpParams = matchWrap();
+        aiHelpParams.topMargin = dp(4);
+        aiAccessCard.addView(aiAccessHelp, aiHelpParams);
+        aiAccessHelp.setOnClickListener(v -> showCloudflareTokenGuide());
 
         LinearLayout serverCard = card(root);
         serverCard.addView(sectionHeading("WORKER CONNECTION"));
@@ -807,11 +836,17 @@ public final class SignalSettingsActivity extends Activity {
     }
 
     private void showCloudflareTokenGuide() {
-        String guide = "Create a scoped Cloudflare API Token (not a Global API Key) for the account that will host AgentDroid. Select that account under Account Resources and grant only these permissions:\n\n"
-                + "• D1: Write\n"
-                + "• Workers Scripts: Write\n\n"
-                + "Browser Run - Edit is not required for deployment. AgentDroid uploads a Worker with the BROWSER binding, and that Worker uses the binding at runtime instead of calling the Browser Run REST API directly.\n\n"
-                + "Copy the 32-character Account ID from the Cloudflare account overview. Paste the Account ID and the complete token here, then tap Verify Cloudflare access. This performs read-only checks of token status, account access, D1 and Workers permissions before any resources are created.\n\n"
+        String guide = "Create a scoped Cloudflare API Token (not a Global API Key) for the account that will host AgentDroid. Select only the account and zones that AgentDroid should manage.\n\n"
+                + "REQUIRED FOR AUTOMATIC HOSTING\n"
+                + "• Account: D1: Write\n"
+                + "• Account: Workers Scripts: Write\n\n"
+                + "OPTIONAL — REQUIRED ONLY FOR THE AI WEBSITE ACCESS BUTTON\n"
+                + "• Zone: Zone Read\n"
+                + "• Zone: Bot Management Read\n"
+                + "• Zone: Bot Management Write\n\n"
+                + "The AI access button uses these additional zone permissions to find the root domain, read its current Bot Management configuration, allow AI assistant/agent and AI search traffic, and verify the result. It preserves AI model-training preferences and unrelated security settings. Scope the three optional permissions to the specific zone you intend to change.\n\n"
+                + "Browser Run - Edit is not required. AgentDroid uploads a Worker with the BROWSER binding, and that Worker uses the binding at runtime instead of calling the Browser Run REST API directly.\n\n"
+                + "Copy the 32-character Account ID from the Cloudflare account overview. Paste the Account ID and the complete token here, then tap Verify Cloudflare access. That check verifies hosting access; the AI access button separately checks the additional zone permissions when used.\n\n"
                 + "The token is sent directly to api.cloudflare.com over HTTPS. After successful verification, the Account ID and token are encrypted on this phone using Android Keystore-backed AES-GCM; they are not stored as plaintext preferences and are never uploaded to your Worker. Revoke the token in Cloudflare whenever you want to invalidate the app's access.";
 
         new AlertDialog.Builder(this)
@@ -827,6 +862,103 @@ public final class SignalSettingsActivity extends Activity {
                 })
                 .setPositiveButton("Close", null)
                 .show();
+    }
+
+
+    private void requestAiCrawlingAccess() {
+        final String token;
+        final String account;
+        try {
+            token = cloudflareCredentialValue(false);
+            account = cloudflareCredentialValue(true);
+        } catch (Exception error) {
+            aiCrawlingStatus.setText("Could not read the saved Cloudflare API token. Unlock the token field and enter it again.");
+            aiCrawlingStatus.setTextColor(colorError());
+            return;
+        }
+        if (token.length() < 20) {
+            unlockCloudflareCredential(false);
+            cloudflareApiToken.setError("Enter a Cloudflare API token with Zone Read and Bot Management Read/Write permissions.");
+            aiCrawlingStatus.setText("Add the optional zone permissions in Cloudflare, then save the updated token here.");
+            aiCrawlingStatus.setTextColor(colorWarningTitle());
+            return;
+        }
+
+        EditText domainInput = field("example.com", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        domainInput.setSingleLine(true);
+        new AlertDialog.Builder(this)
+                .setTitle("Choose a Cloudflare website")
+                .setMessage("Enter the root domain exactly as it appears in your Cloudflare Websites list. You can also paste its HTTPS URL.")
+                .setView(domainInput)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Continue", (dialog, which) -> {
+                    String domain = domainInput.getText().toString().trim();
+                    if (domain.isEmpty()) {
+                        domainInput.setError("Enter your Cloudflare root domain.");
+                        return;
+                    }
+                    confirmAiCrawlingAccess(domain, account, token);
+                })
+                .show();
+    }
+
+    private void confirmAiCrawlingAccess(String domain, String account, String token) {
+        new AlertDialog.Builder(this)
+                .setTitle("Allow AI crawling for this website?")
+                .setMessage("AgentDroid will update the Cloudflare settings for " + domain + " only. It will allow AI assistants and personal agents (including supported OpenAI, Anthropic and Google agents) and AI search crawlers. It will turn off Cloudflare's AI crawler link-maze protection for this zone. Your AI model-training policy, other bot protections and existing custom security rules will be preserved. Other Cloudflare rules, login requirements and website restrictions can still block access. Continue only for a domain you control.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Allow AI crawling", (dialog, which) ->
+                        applyAiCrawlingAccess(domain, account, token))
+                .show();
+    }
+
+    private void applyAiCrawlingAccess(String domain, String account, String token) {
+        enableAiCrawlingButton.setEnabled(false);
+        aiCrawlingStatus.setText("Connecting to Cloudflare and checking the selected website…");
+        aiCrawlingStatus.setTextColor(colorTextSecondary());
+        executor.execute(() -> {
+            try {
+                String result = CloudflareProvisioner.enableAiCrawling(domain, token,
+                        message -> runOnUiThread(() -> {
+                            if (aiCrawlingStatus != null) {
+                                aiCrawlingStatus.setText(message);
+                                aiCrawlingStatus.setTextColor(colorTextSecondary());
+                            }
+                        }));
+                String storageNote = "";
+                if (account != null && account.matches("(?i)[a-f0-9]{32}")) {
+                    try {
+                        BridgeCredentialStore.saveCloudflareCredentials(this, account, token);
+                        runOnUiThread(() -> {
+                            setCloudflareCredentialState(true, true, true);
+                            setCloudflareCredentialState(false, true, true);
+                        });
+                    } catch (Exception storageError) {
+                        storageNote = " The Cloudflare update succeeded, but the token could not be refreshed in encrypted storage.";
+                    }
+                }
+                final boolean storageFailed = !storageNote.isEmpty();
+                final String success = result + storageNote
+                        + " This is a zone-level preference; it does not guarantee every website will permit automated access.";
+                runOnUiThread(() -> {
+                    aiCrawlingStatus.setText(success);
+                    aiCrawlingStatus.setTextColor(storageFailed ? colorWarningTitle() : colorSuccess());
+                    Toast.makeText(this, "Cloudflare AI access settings updated for " + domain + ".", Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception error) {
+                String detail = safeError(error);
+                final String message = "AI access was not confirmed for " + domain + ": " + detail
+                        + (detail.contains("HTTP 403") || detail.contains("Bot Management")
+                        ? "\nRequired token permissions: Zone Read, Bot Management Read and Bot Management Write, scoped to this zone."
+                        : "");
+                runOnUiThread(() -> {
+                    aiCrawlingStatus.setText(message);
+                    aiCrawlingStatus.setTextColor(colorError());
+                });
+            } finally {
+                runOnUiThread(() -> enableAiCrawlingButton.setEnabled(true));
+            }
+        });
     }
 
     private void deployToCloudflare(String account, String token) {
