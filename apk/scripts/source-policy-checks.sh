@@ -277,7 +277,7 @@ if ! grep -Fq 'button("Enable AI crawling access")' "$SIGNAL_SETTINGS" \
 fi
 if ! grep -Fq 'Zone: Zone Read' "$SIGNAL_SETTINGS" \
         || ! grep -Fq 'Zone: Bot Management Read' "$SIGNAL_SETTINGS" \
-        || ! grep -Fq 'Zone: Bot Management Write' "$SIGNAL_SETTINGS"; then
+        || ! grep -Fq 'Zone: Bot Management Edit' "$SIGNAL_SETTINGS"; then
     echo 'The AI crawling setup guide must document its least-privilege Cloudflare token permissions.' >&2
     exit 1
 fi
