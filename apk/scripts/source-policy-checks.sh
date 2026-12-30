@@ -335,6 +335,20 @@ if ! grep -Fq 'await env.DB.batch([expireOlderSameIp, insertLatest])' "$ROOT/bri
     exit 1
 fi
 
+PROGUARD="$APK_ROOT/proguard-rules.pro"
+for component in MainActivity SignalSettingsActivity SignalAccessActivity AgentStatusService; do
+    if ! grep -Fq -- "-keep,allowoptimization class studio.topt.agentdroid.$component" "$PROGUARD"; then
+        echo "R8 must preserve manifest component identity while allowing optimization: $component" >&2
+        exit 1
+    fi
+done
+if ! grep -Fq -- '-keepclassmembers,allowoptimization class studio.topt.agentdroid.AgentStatusService' "$PROGUARD" \
+        || ! grep -Fq 'public int onStartCommand(android.content.Intent, int, int);' "$PROGUARD" \
+        || ! grep -Fq 'protected void onCreate(android.os.Bundle);' "$PROGUARD"; then
+    echo 'R8 must preserve Android framework callbacks without freezing every Activity method.' >&2
+    exit 1
+fi
+
 MINIFIER="$APK_ROOT/scripts/minify-page-inspector.js"
 if ! grep -Fq 'minify-page-inspector.js' "$APK_ROOT/build.sh" \
         || ! grep -Fq 'MINIFIED_PAGE_INSPECTOR' "$APK_ROOT/build.sh" \
