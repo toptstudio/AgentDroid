@@ -21,10 +21,10 @@ import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
 
+import studio.topt.agentdroid.security.BridgeCredentialStore;
+
 public final class CloudflareProvisioner {
     private static final String API = "https://api.cloudflare.com/client/v4";
-    private static final String PREFS = "agentdroid_settings";
-    private static final String WORKER_NAME_KEY = "signal_cloudflare_worker_name";
     private static final String[] MIGRATIONS = {
             "0001_initial.sql",
             "0002_connection_approval.sql",
@@ -39,6 +39,7 @@ public final class CloudflareProvisioner {
             .readTimeout(45, TimeUnit.SECONDS)
             .writeTimeout(45, TimeUnit.SECONDS)
             .callTimeout(90, TimeUnit.SECONDS)
+            .certificatePinner(CloudflareTlsPins.PINNER)
             .retryOnConnectionFailure(false)
             .followRedirects(false)
             .followSslRedirects(false)
@@ -116,10 +117,7 @@ public final class CloudflareProvisioner {
             throw new IllegalStateException("The Worker was uploaded, but its health check is not ready. Check the D1 schema and Browser Run setup in Cloudflare.");
         }
 
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putString(WORKER_NAME_KEY, name)
-                .putString("signal_cloudflare_account_id", account)
-                .apply();
+        BridgeCredentialStore.saveCloudflareWorkerName(context, name);
 
         return new Deployment(name, databaseName, databaseId, baseUrl, setupCode);
     }
