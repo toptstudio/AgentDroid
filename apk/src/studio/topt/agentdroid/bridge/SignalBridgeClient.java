@@ -6,10 +6,17 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
+import okhttp3.Dns;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Protocol;
@@ -21,7 +28,47 @@ import okhttp3.ResponseBody;
 public final class SignalBridgeClient {
     private static final int MAX_RESPONSE_BYTES = 300000;
     private static final MediaType JSON_TYPE = MediaType.get("application/json; charset=utf-8");
+    private static final String CLOUDFLARE_DOH_HOST = "cloudflare-dns.com";
+    private static volatile String lastDnsResolver = "Not resolved";
+
+    private static final Dns DOH_BOOTSTRAP_DNS = hostname -> {
+        if (!CLOUDFLARE_DOH_HOST.equalsIgnoreCase(hostname)) {
+            throw new UnknownHostException("Only the Cloudflare DNS-over-HTTPS endpoint is permitted by the bootstrap resolver.");
+        }
+        try {
+            return Arrays.asList(
+                    InetAddress.getByAddress(hostname, new byte[]{1, 1, 1, 1}),
+                    InetAddress.getByAddress(hostname, new byte[]{1, 0, 0, 1}));
+        } catch (UnknownHostException error) {
+            throw new UnknownHostException("Could not initialize the Cloudflare DNS-over-HTTPS bootstrap addresses.");
+        }
+    };
+
+    private static final OkHttpClient DNS_HTTP = new OkHttpClient.Builder()
+            .dns(DOH_BOOTSTRAP_DNS)
+            .protocols(Arrays.asList(Protocol.HTTP_2, Protocol.HTTP_1_1))
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
+            .callTimeout(7, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build();
+
+    private static final Dns RESILIENT_DNS = hostname -> {
+        try {
+            List<InetAddress> addresses = Dns.SYSTEM.lookup(hostname);
+            lastDnsResolver = "Android system DNS";
+            return addresses;
+        } catch (UnknownHostException systemError) {
+            List<InetAddress> addresses = lookupCloudflareDoh(hostname, systemError);
+            lastDnsResolver = "Cloudflare DNS over HTTPS";
+            return addresses;
+        }
+    };
+
     private static final OkHttpClient HTTP = new OkHttpClient.Builder()
+            .dns(RESILIENT_DNS)
             .protocols(Arrays.asList(Protocol.HTTP_2, Protocol.HTTP_1_1))
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(12, TimeUnit.SECONDS)
@@ -41,6 +88,103 @@ public final class SignalBridgeClient {
         if ("h2".equalsIgnoreCase(protocol)) return "HTTP/2";
         if ("http/1.1".equalsIgnoreCase(protocol)) return "HTTP/1.1";
         return protocol;
+    }
+
+    public static String getLastDnsResolverLabel() {
+        return lastDnsResolver;
+    }
+
+    public static boolean isDnsResolutionFailure(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof UnknownHostException) return true;
+            String message = current.getMessage();
+            if (message == null) continue;
+            String normalized = message.toLowerCase(java.util.Locale.ROOT);
+            if (normalized.contains("eai_nodata")
+                    || normalized.contains("no address associated with hostname")
+                    || normalized.contains("unable to resolve host")
+                    || normalized.contains("unknownhost")
+                    || normalized.contains("dns-over-https")
+                    || normalized.contains("no a or aaaa address")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<InetAddress> lookupCloudflareDoh(String hostname,
+                                                         UnknownHostException systemError) throws UnknownHostException {
+        List<InetAddress> addresses = new ArrayList<InetAddress>();
+        Set<String> seen = new HashSet<String>();
+        StringBuilder diagnostics = new StringBuilder();
+
+        for (String recordType : new String[]{"A", "AAAA"}) {
+            String url = "https://" + CLOUDFLARE_DOH_HOST + "/dns-query?name=" + hostname
+                    + "&type=" + recordType;
+            Request request = new Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/dns-json")
+                    .header("Cache-Control", "no-cache")
+                    .header("User-Agent", "AgentDroid/0.3.5 DNS fallback")
+                    .get()
+                    .build();
+
+            try (Response response = DNS_HTTP.newCall(request).execute()) {
+                if (!response.isSuccessful()) {
+                    appendDnsDiagnostic(diagnostics, recordType + " HTTP " + response.code());
+                    continue;
+                }
+                ResponseBody body = response.body();
+                if (body == null) {
+                    appendDnsDiagnostic(diagnostics, recordType + " empty response");
+                    continue;
+                }
+                JSONObject answer = new JSONObject(body.string());
+                int status = answer.optInt("Status", -1);
+                if (status != 0) {
+                    appendDnsDiagnostic(diagnostics, recordType + " DNS status " + status);
+                    continue;
+                }
+
+                JSONArray records = answer.optJSONArray("Answer");
+                if (records == null) continue;
+                int wantedType = "A".equals(recordType) ? 1 : 28;
+                for (int i = 0; i < records.length(); i++) {
+                    JSONObject record = records.optJSONObject(i);
+                    if (record == null || record.optInt("type", -1) != wantedType) continue;
+                    String data = record.optString("data", "").trim();
+                    if (data.isEmpty()) continue;
+                    try {
+                        InetAddress parsed = InetAddress.getByName(data);
+                        byte[] raw = parsed.getAddress();
+                        if ((wantedType == 1 && raw.length != 4)
+                                || (wantedType == 28 && raw.length != 16)) continue;
+                        InetAddress address = InetAddress.getByAddress(hostname, raw);
+                        if (seen.add(address.getHostAddress())) addresses.add(address);
+                    } catch (Exception invalidAddress) {
+                        appendDnsDiagnostic(diagnostics, recordType + " returned an invalid address");
+                    }
+                }
+            } catch (Exception resolverError) {
+                appendDnsDiagnostic(diagnostics, recordType + " " + resolverError.getClass().getSimpleName());
+            }
+        }
+
+        if (!addresses.isEmpty()) return addresses;
+        String detail = diagnostics.length() == 0 ? "no A or AAAA records were returned" : diagnostics.toString();
+        UnknownHostException combined = new UnknownHostException("Android system DNS could not resolve '"
+                + hostname + "' and Cloudflare DNS-over-HTTPS returned no usable public A/AAAA address ("
+                + detail + "). Check the Custom Domain record in the active Cloudflare zone.");
+        combined.initCause(systemError);
+        throw combined;
+    }
+
+    private static void appendDnsDiagnostic(StringBuilder target, String detail) {
+        if (target.length() > 0) target.append("; ");
+        if (target.length() < 160) {
+            target.append(detail);
+            if (target.length() > 160) target.setLength(160);
+        }
     }
 
     public static JSONObject checkHealth(String baseUrl) throws Exception {

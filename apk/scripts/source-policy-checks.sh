@@ -60,20 +60,22 @@ if grep -Fq 'awaitCustomDomainHealth' "$CLOUDFLARE_PROVISIONER" \
     echo 'Automatic hosting must not use a five-minute DNS polling countdown.' >&2
     exit 1
 fi
-if ! grep -Fq 'deployed.baseUrl + "/api/health"' "$SIGNAL_SETTINGS" \
+if grep -Fq '"/accounts/" + account + "/workers/domains/" + domainId' "$CLOUDFLARE_PROVISIONER" \
+        || grep -Fq '"/accounts/" + account + "/workers/scripts/" + workerName' "$CLOUDFLARE_PROVISIONER"; then
+    echo 'Automatic hosting must not delete a live Worker Custom Domain or Worker script during updates.' >&2
+    exit 1
+fi
+if ! grep -Fq 'domain.put("override_existing_origin", true)' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq 'public static String repairCustomDomain(' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq 'repairCloudflareButton = button("Repair Cloudflare hostname")' "$SIGNAL_SETTINGS" \
+        || ! grep -Fq 'lookupCloudflareDoh(' "$SIGNAL_CLIENT" \
+        || ! grep -Fq 'Dns.SYSTEM.lookup(hostname)' "$SIGNAL_CLIENT" \
+        || ! grep -Fq 'application/dns-json' "$SIGNAL_CLIENT" \
+        || ! grep -Fq 'deployed.baseUrl + "/api/health"' "$SIGNAL_SETTINGS" \
         || ! grep -Fq 'SignalBridgeClient.checkHealth(deployed.baseUrl)' "$SIGNAL_SETTINGS" \
         || ! grep -Fq 'CloudflareProvisioner.requireReadyHealth(health)' "$SIGNAL_SETTINGS" \
-        || ! grep -Fq 'public static void requireReadyHealth(JSONObject health)' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq 'HOSTED · Cloudflare attached' "$SIGNAL_SETTINGS" \
-        || ! grep -Fq 'Do not deploy again.' "$SIGNAL_SETTINGS" \
-        || ! grep -Fq 'detachExistingHostnameBinding(account, hostname, token, listener)' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq 'the old Worker script and its data will be kept' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq 'deleteAgentDroidWorkerScript(account, name, token)' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq 'workerName.matches("agentdroid-[a-f0-9]{12}")' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq 'findExactWorkerDomain(account, hostname, token)' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq 'safeApiOperation(method, path)' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq 'Continue only if you authorize this hostname transfer.' "$SIGNAL_SETTINGS"; then
-    echo 'Automatic hosting must perform one final /api/health check, retain the hosted deployment on phone-side connectivity failure, and preserve explicit hostname-transfer safeguards.' >&2
+        || ! grep -Fq 'Continue only if you authorize this hostname routing repair.' "$SIGNAL_SETTINGS"; then
+    echo 'Automatic hosting must preserve live Worker/DNS resources, use secure DNS fallback, and offer a non-destructive Custom Domain repair.' >&2
     exit 1
 fi
 if grep -Fq '"type", "browser_rendering"' "$CLOUDFLARE_PROVISIONER" \

@@ -350,16 +350,13 @@ public final class CloudflareProvisioner {
         progress(listener, "Applying the AgentDroid database migrations…");
         applyMigrations(context, account, databaseId, token);
 
-        progress(listener, "Checking the current Worker attached to " + hostname + "…");
-        detachExistingHostnameBinding(account, hostname, token, listener);
+        progress(listener, "Checking the current Worker attached to " + hostname + " without detaching it…");
+        validateExistingHostnameBinding(account, name, hostname, token, listener);
 
-        progress(listener, "Removing the previous AgentDroid Worker script before a clean upload…");
-        deleteAgentDroidWorkerScript(account, name, token);
-
-        progress(listener, "Uploading a fresh AgentDroid Signal Worker bundle…");
+        progress(listener, "Updating the AgentDroid Worker script in place while keeping its Custom Domain attached…");
         uploadWorker(context, account, name, databaseId, setupCode, token);
 
-        progress(listener, "Creating a fresh Cloudflare Worker custom-domain attachment and managed DNS record…");
+        progress(listener, "Confirming the existing Cloudflare hostname attachment…");
         attachWorkerDomain(account, name, hostname, token);
         BridgeCredentialStore.saveCloudflareWorkerName(context, name);
 
@@ -369,62 +366,35 @@ public final class CloudflareProvisioner {
         return new Deployment(name, databaseName, databaseId, baseUrl, setupCode);
     }
 
-    private static void detachExistingHostnameBinding(String account, String hostname,
-                                                       String token,
-                                                       ProgressListener listener) throws Exception {
+    private static void validateExistingHostnameBinding(String account, String workerName,
+                                                         String hostname, String token,
+                                                         ProgressListener listener) throws Exception {
         JSONObject zone = resolveManagedZone(account, hostname, token);
         if (zone == null) {
             throw new IllegalStateException("The custom hostname is not covered by an active Cloudflare zone in this account.");
         }
 
         JSONObject existing = findExactWorkerDomain(account, hostname, token);
-        if (existing == null) return;
+        if (existing == null) {
+            progress(listener, "No existing Custom Domain binding was found. Cloudflare will create the hostname attachment and managed DNS record.");
+            return;
+        }
+
+        if (!zone.optString("id", "").equalsIgnoreCase(existing.optString("zone_id", ""))) {
+            throw new IllegalStateException("The existing hostname attachment belongs to a different Cloudflare zone. AgentDroid stopped without changing it.");
+        }
 
         String currentWorker = existing.optString("service", "").trim();
         if (currentWorker.isEmpty()) {
             throw new IllegalStateException("Cloudflare did not identify the Worker currently attached to "
                     + hostname + ". AgentDroid stopped without changing the domain.");
         }
-        if (!zone.optString("id", "").equalsIgnoreCase(existing.optString("zone_id", ""))) {
-            throw new IllegalStateException("The existing hostname attachment belongs to a different Cloudflare zone. AgentDroid stopped without changing it.");
-        }
 
-        String domainId = existing.optString("id", "");
-        if (!domainId.matches("(?i)[a-f0-9-]{16,64}")) {
-            throw new IllegalStateException("Cloudflare returned an invalid ID for the existing custom-domain attachment. Nothing was detached.");
-        }
-
-        progress(listener, "Moving " + hostname + " away from its current Worker '" + currentWorker
-                + "' (the old Worker script and its data will be kept)…");
-        apiJson("DELETE", "/accounts/" + account + "/workers/domains/" + domainId, token, null);
-
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30L);
-        while (System.nanoTime() < deadline) {
-            JSONObject remaining = findExactWorkerDomain(account, hostname, token);
-            if (remaining == null) return;
-
-            String remainingWorker = remaining.optString("service", "").trim();
-            if (!currentWorker.equalsIgnoreCase(remainingWorker)) {
-                throw new IllegalStateException("The hostname " + hostname
-                        + " was attached to a different Worker during transfer. AgentDroid stopped without deleting or taking over that Worker.");
-            }
-            Thread.sleep(1000L);
-        }
-        throw new IllegalStateException("Cloudflare accepted detaching " + hostname
-                + " from Worker '" + currentWorker + "', but the old attachment is still listed. The old Worker script remains intact; retry after Cloudflare completes the transfer.");
-    }
-
-    private static void deleteAgentDroidWorkerScript(String account, String workerName,
-                                                     String token) throws Exception {
-        if (!workerName.matches("agentdroid-[a-f0-9]{12}")) {
-            throw new IllegalStateException("Refusing to delete Worker script '" + workerName
-                    + "' because it is not an AgentDroid-generated script name. No Cloudflare Worker was deleted.");
-        }
-        try {
-            apiJson("DELETE", "/accounts/" + account + "/workers/scripts/" + workerName, token, null);
-        } catch (CloudflareApiException error) {
-            if (error.status == 404) return;
-            throw error;
+        if (workerName.equalsIgnoreCase(currentWorker)) {
+            progress(listener, "The hostname is already attached to this AgentDroid Worker. Its DNS record and certificate will stay attached while the script is updated.");
+        } else {
+            progress(listener, "The hostname is currently attached to Worker '" + currentWorker
+                    + "'. Cloudflare will reassign only this hostname with override_existing_origin; the old Worker script and its data will be kept.");
         }
     }
 
@@ -455,14 +425,19 @@ public final class CloudflareProvisioner {
         if (zone == null) {
             throw new IllegalStateException("The custom hostname is not covered by an active Cloudflare zone in this account.");
         }
+
         JSONObject existing = findExactWorkerDomain(account, hostname, token);
+        boolean replacingAnotherWorker = false;
         if (existing != null) {
-            String owner = existing.optString("service", "");
-            if (!workerName.equalsIgnoreCase(owner)) {
-                throw new IllegalStateException("The hostname " + hostname
-                        + " is attached to another Cloudflare Worker (" + owner + "). AgentDroid will not take it over.");
+            String owner = existing.optString("service", "").trim();
+            if (owner.isEmpty()) {
+                throw new IllegalStateException("Cloudflare did not identify the Worker currently attached to "
+                        + hostname + ". AgentDroid stopped without changing the domain.");
             }
-            throw new IllegalStateException("The previous AgentDroid custom-domain attachment is still present. Cloudflare has not completed cleanup; no replacement was created.");
+            if (!zone.optString("id", "").equalsIgnoreCase(existing.optString("zone_id", ""))) {
+                throw new IllegalStateException("The existing hostname attachment belongs to a different Cloudflare zone. AgentDroid stopped without changing it.");
+            }
+            replacingAnotherWorker = !workerName.equalsIgnoreCase(owner);
         }
 
         JSONObject domain = new JSONObject();
@@ -472,13 +447,41 @@ public final class CloudflareProvisioner {
         domain.put("zone_name", zone.optString("name", ""));
         domain.put("enabled", true);
         domain.put("previews_enabled", false);
+        if (replacingAnotherWorker) {
+            domain.put("override_existing_origin", true);
+        }
+
         JSONObject response = apiJson("PUT", "/accounts/" + account + "/workers/domains", token, domain);
         JSONObject result = response.optJSONObject("result");
         if (result == null || !hostname.equalsIgnoreCase(result.optString("hostname", ""))
-                || !workerName.equalsIgnoreCase(result.optString("service", ""))) {
+                || !workerName.equalsIgnoreCase(result.optString("service", ""))
+                || !result.optBoolean("enabled", true)) {
             throw new IllegalStateException("Cloudflare did not confirm that " + hostname
-                    + " was attached to the freshly uploaded AgentDroid Worker.");
+                    + " is enabled and attached to the AgentDroid Worker.");
         }
+
+        JSONObject verified = findExactWorkerDomain(account, hostname, token);
+        if (verified == null || !workerName.equalsIgnoreCase(verified.optString("service", ""))
+                || !verified.optBoolean("enabled", false)
+                || !zone.optString("id", "").equalsIgnoreCase(verified.optString("zone_id", ""))) {
+            throw new IllegalStateException("Cloudflare accepted the Custom Domain request but the follow-up API check did not confirm the enabled AgentDroid hostname binding.");
+        }
+    }
+
+    public static String repairCustomDomain(String accountId, String apiToken,
+                                            String workerName, String workerHostname,
+                                            ProgressListener listener) throws Exception {
+        String account = normalizeAccountId(accountId);
+        String token = normalizeApiToken(apiToken);
+        String name = normalizeWorkerName(workerName);
+        String hostname = normalizeCustomHostname(workerHostname);
+
+        verifyAccess(account, token, hostname, listener);
+        validateExistingHostnameBinding(account, name, hostname, token, listener);
+        progress(listener, "Reasserting the current hostname attachment through Cloudflare without uploading the Worker or changing D1…");
+        attachWorkerDomain(account, name, hostname, token);
+        return "Cloudflare confirms that " + hostname + " is enabled and attached to AgentDroid Worker '"
+                + name + "'. No Worker script, D1 database, database rows or workers.dev route was deleted or changed.";
     }
 
     public static void requireReadyHealth(JSONObject health) {
@@ -717,6 +720,8 @@ public final class CloudflareProvisioner {
             } else {
                 message = "Cloudflare denied " + operation + " (HTTP 403). Check the token's permission for this API operation and confirm its account/zone resource scope.";
             }
+        } else if (status == 409 && path.contains("/workers/domains")) {
+            message = "Cloudflare could not reassign this Custom Domain (HTTP 409). Check the exact hostname in Cloudflare DNS: a pre-existing CNAME on that same hostname prevents a Worker Custom Domain. Do not delete unrelated DNS records. Resolve only the exact-hostname conflict, then use Repair Cloudflare hostname again.";
         } else if (status == 404) {
             message = "Cloudflare could not find the requested account or resource (HTTP 404). Check the Account ID and confirm the resource exists.";
         } else {

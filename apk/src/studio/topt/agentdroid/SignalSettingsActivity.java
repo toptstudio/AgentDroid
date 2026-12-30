@@ -51,6 +51,7 @@ public final class SignalSettingsActivity extends Activity {
     private TextView accessUrl;
     private Button pairButton;
     private Button testWorkerButton;
+    private Button repairCloudflareButton;
     private TextView workerStatus;
     private EditText cloudflareAccountId;
     private EditText cloudflareCustomHostname;
@@ -220,6 +221,15 @@ public final class SignalSettingsActivity extends Activity {
         workerStatus.setTextColor(secondary);
         workerStatus.setTextSize(12);
         serverCard.addView(workerStatus);
+
+        repairCloudflareButton = button("Repair Cloudflare hostname");
+        repairCloudflareButton.setTextSize(13);
+        repairCloudflareButton.setBackground(roundRect(colorAccentSurface(), 12, colorAccentBorder()));
+        repairCloudflareButton.setTextColor(accent);
+        LinearLayout.LayoutParams repairParams = matchWrap();
+        repairParams.topMargin = dp(8);
+        serverCard.addView(repairCloudflareButton, repairParams);
+        repairCloudflareButton.setOnClickListener(v -> confirmCloudflareDomainRepair());
 
         Button setupGuide = button("How automatic setup works");
         setupGuide.setTextSize(13);
@@ -685,7 +695,8 @@ public final class SignalSettingsActivity extends Activity {
                 int color;
                 if ("ready".equals(database) && "ready".equals(schema)
                         && "configured".equals(secret)) {
-                    message = "CONNECTED · Worker online · D1 ready · pairing secret configured.";
+                    message = "CONNECTED · Worker online · D1 ready · pairing secret configured · DNS: "
+                            + SignalBridgeClient.getLastDnsResolverLabel() + ".";
                     color = colorSuccess();
                 } else if ("ready".equals(database) && "ready".equals(schema) && "missing".equals(secret)) {
                     message = "Worker and D1 are online, but SETUP_CODE is missing. Run: npx wrangler secret put SETUP_CODE";
@@ -708,12 +719,116 @@ public final class SignalSettingsActivity extends Activity {
                     workerStatus.setTextColor(resultColor);
                 });
             } catch (Exception error) {
-                final String message = "NOT CONNECTED · " + safeError(error)
-                        + " Check the custom-domain HTTPS URL, Worker attachment and D1 configuration.";
+                final String message = SignalBridgeClient.isDnsResolutionFailure(error)
+                        ? "DNS UNAVAILABLE · Android's resolver and Cloudflare's secure DNS-over-HTTPS fallback could not resolve "
+                                + base.substring("https://".length())
+                                + ". The request did not reach the Worker or D1. Use Repair Cloudflare hostname to reassert the Custom Domain attachment."
+                        : "NOT CONNECTED · " + safeError(error)
+                                + " Check the custom-domain HTTPS URL and Worker health endpoint.";
                 runOnUiThread(() -> {
                     testWorkerButton.setEnabled(true);
                     workerStatus.setText(message);
                     workerStatus.setTextColor(colorError());
+                });
+            }
+        });
+    }
+
+    private void confirmCloudflareDomainRepair() {
+        final String account;
+        final String token;
+        final String workerName;
+        final String hostname;
+        try {
+            account = cloudflareCredentialValue(true);
+            token = cloudflareCredentialValue(false);
+            workerName = BridgeCredentialStore.readCloudflareWorkerName(this);
+            hostname = CloudflareProvisioner.normalizeCustomHostname(
+                    cloudflareCustomHostname.getText().toString());
+        } catch (Exception error) {
+            workerStatus.setText("Cannot prepare Cloudflare repair: " + safeError(error));
+            workerStatus.setTextColor(colorError());
+            return;
+        }
+
+        if (!account.matches("(?i)[a-f0-9]{32}") || token.length() < 20
+                || workerName == null || workerName.isEmpty()) {
+            workerStatus.setText("Cloudflare repair needs the saved encrypted Account ID, API token and AgentDroid Worker name. Verify Cloudflare access first.");
+            workerStatus.setTextColor(colorError());
+            return;
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle("Repair Cloudflare hostname?")
+                .setMessage("AgentDroid will verify the active zone and reassert only " + hostname
+                        + " on the saved AgentDroid Worker '" + workerName + "' through Cloudflare's Custom Domains API. "
+                        + "If another Worker currently owns this hostname, Cloudflare will move only this hostname. "
+                        + "The previous Worker script and its data will be kept. This repair does not upload or delete a Worker script, change D1 or its rows, or modify any workers.dev route. Continue only if you authorize this hostname routing repair.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Repair hostname", (dialog, which) ->
+                        repairCloudflareDomain(account, token, workerName, hostname))
+                .show();
+    }
+
+    private void repairCloudflareDomain(String account, String token, String workerName, String hostname) {
+        repairCloudflareButton.setEnabled(false);
+        testWorkerButton.setEnabled(false);
+        workerStatus.setText("Checking Cloudflare's active zone and repairing the existing hostname attachment…");
+        workerStatus.setTextColor(colorTextSecondary());
+        cloudflareDeployStatus.setText("REPAIRING HOSTNAME · No Worker script or D1 migration will be run.");
+        cloudflareDeployStatus.setTextColor(colorTextSecondary());
+
+        executor.execute(() -> {
+            boolean attachmentReconfirmed = false;
+            try {
+                String repairResult = CloudflareProvisioner.repairCustomDomain(account, token,
+                        workerName, hostname, message -> runOnUiThread(() -> {
+                            if (cloudflareDeployStatus != null) cloudflareDeployStatus.setText(message);
+                        }));
+                attachmentReconfirmed = true;
+
+                String repairedBase = "https://" + hostname;
+                JSONObject health = SignalBridgeClient.checkHealth(repairedBase);
+                CloudflareProvisioner.requireReadyHealth(health);
+                final int httpStatus = health.optInt("http_status", 200);
+                final String resolver = SignalBridgeClient.getLastDnsResolverLabel();
+
+                runOnUiThread(() -> {
+                    baseUrl.setText(repairedBase);
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                            .putString("signal_bridge_url", repairedBase)
+                            .putString("signal_cloudflare_custom_hostname", hostname)
+                            .apply();
+                    workerStatus.setText("CONNECTED · Worker ready · D1 ready · DNS: " + resolver);
+                    workerStatus.setTextColor(colorSuccess());
+                    cloudflareDeployStatus.setText("HOSTNAME REPAIRED · " + repairResult
+                            + "\nFinal GET " + repairedBase + "/api/health returned HTTP " + httpStatus + " (ready).");
+                    cloudflareDeployStatus.setTextColor(colorSuccess());
+                });
+            } catch (Exception error) {
+                final boolean bindingIsConfirmed = attachmentReconfirmed;
+                final String detail = safeError(error);
+                final boolean dnsFailure = SignalBridgeClient.isDnsResolutionFailure(error);
+                runOnUiThread(() -> {
+                    if (bindingIsConfirmed) {
+                        workerStatus.setText(dnsFailure
+                                ? "HOSTED · Cloudflare confirms the Worker attachment, but public DNS still has no usable address."
+                                : "HOSTED · Cloudflare confirms the Worker attachment, but the health endpoint is not ready.");
+                        workerStatus.setTextColor(colorWarningTitle());
+                        cloudflareDeployStatus.setText("CUSTOM-DOMAIN ATTACHMENT RECONFIRMED · The Worker script and D1 were not recreated. "
+                                + "The final GET https://" + hostname + "/api/health still failed: " + detail
+                                + (dnsFailure ? " Check the exact hostname's DNS record and the active zone's nameserver delegation." : ""));
+                    } else {
+                        workerStatus.setText("CLOUDFLARE DOMAIN REPAIR FAILED · " + detail);
+                        workerStatus.setTextColor(colorError());
+                        cloudflareDeployStatus.setText("Repair stopped without deleting or recreating the existing Worker script or D1 database: " + detail);
+                    }
+                    cloudflareDeployStatus.setTextColor(bindingIsConfirmed ? colorWarningTitle() : colorError());
+                });
+            } finally {
+                runOnUiThread(() -> {
+                    repairCloudflareButton.setEnabled(true);
+                    testWorkerButton.setEnabled(true);
                 });
             }
         });
@@ -734,7 +849,7 @@ public final class SignalSettingsActivity extends Activity {
                 + "AUTOMATIC SETUP ON THIS PHONE\n"
                 + "1. Enter the custom hostname, Account ID and API Token in Automatic Cloud Hosting.\n"
                 + "2. Optionally tap Verify Cloudflare access. This is read-only; the Host button also verifies access automatically.\n"
-                + "3. Tap Host AgentDroid on Cloudflare and confirm. AgentDroid creates or reuses its D1 database, applies the bundled migrations, generates a random SETUP_CODE, uploads the Worker and attaches the hostname. As the final readiness gate, the app makes one direct HTTPS GET to https://<hostname>/api/health and checks the Worker, D1, schema, missing-table list and pairing secret before pairing this phone. There is no five-minute DNS polling countdown. If this phone cannot resolve the hostname, the deployment remains HOSTED and the SETUP_CODE is retained for retry. Cloudflare creates the DNS record automatically; a workers.dev route is not configured or modified.\n\n"
+                + "3. Tap Host AgentDroid on Cloudflare and confirm. AgentDroid creates or reuses its D1 database, applies only missing migrations, generates a SETUP_CODE, updates its Worker script in place and reasserts the custom-domain attachment. It does not delete the hostname binding or Worker script during updates. If a different Worker currently owns the hostname, AgentDroid uses Cloudflare's override_existing_origin API option after confirmation; the previous Worker script and its data remain intact. The final readiness gate is one GET to https://<hostname>/api/health. If Android's resolver fails, AgentDroid retries hostname lookup securely through Cloudflare DNS-over-HTTPS before reporting failure. The Repair Cloudflare hostname button can reassert the attachment without uploading a Worker or changing D1.\n\n"
                 + "The API token is used directly with Cloudflare over HTTPS. After successful verification, the Account ID and token are saved in encrypted on-device storage backed by Android Keystore, not as plain app preferences and never in the Worker. The token field is cleared when hosting starts to reduce on-screen exposure; the encrypted setting remains available when you reopen this screen. The app generates and installs SETUP_CODE itself; you do not need to run openssl or wrangler secret put.\n\n"
                 + "Cloudflare creates the DNS record and HTTPS certificate for your custom hostname. Browser Run - Edit is not required because the Worker uses the BROWSER binding. Keep AgentDroid open until deployment and pairing report success. A separate workers.dev test address can be enabled manually in Cloudflare if you need one.";
 
@@ -803,6 +918,7 @@ public final class SignalSettingsActivity extends Activity {
                 runOnUiThread(() -> {
                     setCloudflareCredentialState(true, true, true);
                     setCloudflareCredentialState(false, true, true);
+                    if (repairCloudflareButton != null) repairCloudflareButton.setEnabled(true);
                     cloudflareDeployStatus.setText("ACCESS VERIFIED AND SAVED · The token is active, D1 is accessible, and "
                             + hostname + " belongs to an active zone in this account. Credentials remain encrypted on this phone.");
                     cloudflareDeployStatus.setTextColor(colorAccent());
@@ -989,6 +1105,7 @@ public final class SignalSettingsActivity extends Activity {
             BridgeCredentialStore.saveCloudflareCredentials(this, account, token);
             setCloudflareCredentialState(true, true, true);
             setCloudflareCredentialState(false, true, true);
+            if (repairCloudflareButton != null) repairCloudflareButton.setEnabled(true);
         } catch (Exception storageError) {
             cloudflareDeployStatus.setText("Could not securely save Cloudflare credentials on this phone: "
                     + safeError(storageError));
@@ -1105,10 +1222,7 @@ public final class SignalSettingsActivity extends Activity {
                 final String detail = message;
                 final CloudflareProvisioner.Deployment partial = deployment;
                 runOnUiThread(() -> {
-                    boolean phoneDnsUnavailable = detail.toLowerCase(Locale.ROOT).contains("eai_nodata")
-                        || detail.toLowerCase(Locale.ROOT).contains("unknownhost")
-                        || detail.toLowerCase(Locale.ROOT).contains("no address associated with hostname")
-                        || detail.toLowerCase(Locale.ROOT).contains("unable to resolve host");
+                    boolean phoneDnsUnavailable = SignalBridgeClient.isDnsResolutionFailure(error);
                     if (partial != null) {
                         baseUrl.setText(partial.baseUrl);
                         setupCode.setText(partial.setupCode);
@@ -1116,9 +1230,8 @@ public final class SignalSettingsActivity extends Activity {
                         if (phoneDnsUnavailable) {
                             status.setText("HOSTED · Worker and D1 deployed. This phone's DNS lookup is still pending.");
                             cloudflareDeployStatus.setText("HOSTED · Cloudflare attached " + partial.baseUrl
-                                    + " and deployed the Worker and D1, but this phone could not complete the final GET "
-                                    + partial.baseUrl + "/api/health before pairing. "
-                                    + "Do not deploy again. The generated SETUP_CODE remains in the pairing field; retry the health check and pairing after this phone can resolve the hostname.");
+                                    + " and deployed the Worker and D1, but the final health request could not resolve the hostname. "
+                                    + "Do not deploy again. The generated SETUP_CODE remains in the pairing field. Use Repair Cloudflare hostname to reassert the existing attachment, then test health and pairing.");
                             cloudflareDeployStatus.setTextColor(colorWarningTitle());
                         } else {
                             cloudflareDeployStatus.setText("HOSTED · The Worker was deployed, but the final GET "
