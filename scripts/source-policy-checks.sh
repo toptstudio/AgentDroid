@@ -29,4 +29,23 @@ fi
 
 bash "$ROOT/scripts/check-version-consistency.sh"
 
+MAIN_ACTIVITY="$ROOT/src/studio/topt/agentdroid/MainActivity.java"
+if ! grep -q 'onRenderProcessGone' "$MAIN_ACTIVITY"; then
+    echo 'WebView renderer termination must be handled without crashing the app.' >&2
+    exit 1
+fi
+if ! grep -q 'onSafeBrowsingHit' "$MAIN_ACTIVITY"; then
+    echo 'WebView Safe Browsing hits must have an explicit fail-closed response.' >&2
+    exit 1
+fi
+if grep -q 'response.proceed()' "$MAIN_ACTIVITY"; then
+    echo 'Safe Browsing must never proceed past a flagged destination.' >&2
+    exit 1
+fi
+if ! grep -q '"max_tool_calls", 2' "$ROOT/src/studio/topt/agentdroid/agent/CloudModelClient.java"; then
+    echo 'Built-in model tool calls must have a bounded per-response limit.' >&2
+    exit 1
+fi
+
+bash "$ROOT/scripts/check-version-consistency.sh"
 printf 'Source policy checks passed.\n'
