@@ -27,6 +27,20 @@ The script reads `ANDROID_SDK_ROOT` (or `ANDROID_HOME`), `ANDROID_API_LEVEL` and
 
 When the configured endpoint host is `api.openai.com`, AgentDroid uses `/v1/responses`, the built-in `web_search` tool and a strict `browser_action` function schema. Other HTTPS-compatible endpoints continue to use Chat Completions for interoperability. API keys remain stored in Android Keystore and are sent only to the configured model provider.
 
+## Production code and asset optimization
+
+Java source remains readable and is compiled with the Android SDK/JDK. R8 then performs release-mode shrinking, optimization, obfuscation and DEX conversion. The R8 rules preserve only the manifest component names, constructors and Android framework lifecycle callbacks; ordinary screen implementation methods remain eligible for optimization and obfuscation. The build verifies that all manifest entry-point class names remain stable.
+
+The PageInspector.java source contains the app's two embedded browser scripts. Before Java compilation, apk/scripts/minify-page-inspector.js uses the pinned esbuild 0.28.2 dependency to minify those JavaScript payloads into a generated copy under apk/.build/. The original Java source is not rewritten. Both scripts are syntax-checked before the generated Java copy is compiled.
+
+Wrangler minification is enabled in both Cloudflare configurations: the normal deployment configuration and the build-only configuration used to package the Worker inside the APK. Android XML/vector resources are compiled by AAPT2 into the APK resource table. This repository currently contains no standalone HTML or CSS source files, so no artificial HTML/CSS outputs are created; any future production HTML/CSS assets should be minified with a format-aware tool in their own build pipeline.
+
+The .build/, release/ and node_modules/ directories are generated/local outputs and are not source files to commit.
+
+## UI layout and window insets
+
+The main browser/agent split adapts to available width, and the Signal settings/history screens use narrower centered content gutters on larger windows. Interactive controls use touch-friendly minimum dimensions. On API 30 and newer, shared edge-to-edge layout handling reads system-bar and display-cutout insets through WindowInsets.Type; older Android versions use the compatible legacy inset path.
+
 ## Signal HTTPS transport
 
 The Android app is an outbound HTTPS client, not an internet-facing server. The remote Signal API remains a Cloudflare Worker backed by D1. OkHttp 5.5.1 is compiled as Java-callable JVM bytecode with its pinned Okio and Kotlin runtime dependencies. It negotiates HTTP/2 using ALPN when supported and automatically falls back to HTTP/1.1. Redirects and automatic connection retries remain disabled so bearer credentials are never forwarded and stateful ASUP GET/POST operations are not replayed ambiguously. Signal operations run on background executors, use bounded timeouts, and cap response bodies.
