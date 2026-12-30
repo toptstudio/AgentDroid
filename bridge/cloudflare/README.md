@@ -4,22 +4,57 @@ The HTTPS signal server for AgentDroid. It runs on Cloudflare Workers + D1; the 
 
 ## Deploy
 
-Prerequisites: Cloudflare account, Node.js/npm and Wrangler.
+AgentDroid supports two deployment paths. **The recommended path is automatic setup from the Android app**; the terminal instructions are only an optional manual alternative.
 
-For AgentDroid's in-app automatic deployment, create a scoped Cloudflare API Token for the target account with **D1 Write** and **Workers Scripts Write**. The Android setup screen first verifies the token using Cloudflare's token verification endpoint and performs read-only account, D1 and Workers access checks before creating or updating resources. **Browser Run - Edit is not required for deployment** because the Worker uses the Cloudflare Browser Run binding rather than the Browser Run REST API. Keep the token private; AgentDroid only holds it in memory during the deployment.
+### Automatic deployment from Android (recommended)
 
-1. Run npm install in this directory.
-2. Authenticate with npx wrangler login.
-3. Create D1: npx wrangler d1 create agentdroid-signal.
-4. Copy the returned database ID into wrangler.jsonc, replacing REPLACE_WITH_D1_DATABASE_ID.
-5. Apply all D1 migrations in order: npx wrangler d1 migrations apply agentdroid-signal --remote.
-6. Create a long random pairing secret of at least 24 characters and set it with npx wrangler secret put SETUP_CODE.
-7. Deploy with npx wrangler deploy.
-8. Copy the deployed HTTPS Worker URL.
-9. In AgentDroid > Signal, enter the Worker URL and tap Test Worker connection. The check confirms the Worker, D1 database and SETUP_CODE status.
-10. Enter the same SETUP_CODE used in step 6. Generate or manually enter exactly 12 decimal digits, then pair.
+You need a Cloudflare account, its 32-character Account ID and a scoped Cloudflare API Token. Create the token for the target account with:
 
-The SETUP_CODE is not the 12-digit control code or the 20-digit approval challenge. Never share SETUP_CODE with ChatGPT. When pairing succeeds, the app stores the 12-digit control code and a fresh 256-bit device token encrypted using Android Keystore. D1 stores a server-keyed HMAC digest of the control code, a SHA-256 digest of the device token and a limited handset profile (manufacturer/model, Android release/API level and app version). No serial, IMEI or Android ID is collected.
+- **D1: Write**
+- **Workers Scripts: Write**
+
+Do not use a Global API Key. Browser Run - Edit is not required because the Worker uses the Browser Run binding. Cloudflare's current API accepts Bearer tokens for both D1 database operations and Worker script upload. See [D1 database creation](https://developers.cloudflare.com/api/d1/methods/create/) and [Worker upload permissions](https://developers.cloudflare.com/api/workers/legacy/scripts/methods/update/).
+
+In AgentDroid, open **Signal settings → Automatic Cloud Hosting**:
+
+1. Enter the Cloudflare Account ID and paste the scoped API Token.
+2. Optionally tap **Verify Cloudflare access**. This check is read-only; the Host button performs the same verification itself.
+3. Tap **Host AgentDroid on Cloudflare** and confirm the deployment.
+
+The Android app then performs the provisioning directly through the Cloudflare HTTPS API:
+
+1. Creates or reuses the app's D1 database.
+2. Applies the five SQL migration files bundled in the APK and checks the required tables.
+3. Generates a cryptographically random `SETUP_CODE`.
+4. Creates or reuses the account's `workers.dev` subdomain.
+5. Uploads the bundled Worker with its D1 binding, Browser Run binding and `SETUP_CODE` secret binding.
+6. Calls `/api/health` to verify the Worker, schema and secret.
+7. Saves the Worker URL, stores the control credential encrypted and pairs this phone automatically.
+
+No computer, Node.js, npm installation, Wrangler login, manual database ID edit, `openssl`, `wrangler secret put` or separate `wrangler deploy` command is required. The API token is used only during the deployment, held in memory and not saved in app preferences or sent to the Worker.
+
+Cloudflare may apply account-plan usage limits or charges. Keep AgentDroid open until deployment and device pairing finish. The phone must be online during provisioning.
+
+### Manual deployment (optional)
+
+Use this route only when you prefer to deploy from a computer or are not using the app's automatic host setup. Prerequisites: Cloudflare account, Node.js/npm and Wrangler.
+
+```sh
+cd bridge/cloudflare
+npm install
+npx wrangler login
+npx wrangler d1 create agentdroid-signal
+# Copy the returned database_id into wrangler.jsonc.
+# Replace REPLACE_WITH_D1_DATABASE_ID.
+npx wrangler d1 migrations apply agentdroid-signal --remote
+openssl rand -hex 32
+npx wrangler secret put SETUP_CODE
+npx wrangler deploy
+```
+
+After manual deployment, paste the Worker URL into AgentDroid > Signal settings, tap **Test Worker connection**, enter the exact `SETUP_CODE` you uploaded, generate or enter exactly 12 decimal digits and tap **Pair**.
+
+The `SETUP_CODE` is not the 12-digit control code or the 20-digit approval challenge. Never share `SETUP_CODE` with ChatGPT. When pairing succeeds, the app stores the 12-digit control code and a fresh 256-bit device token encrypted using Android Keystore. D1 stores a server-keyed HMAC digest of the control code, a SHA-256 digest of the device token and a limited handset profile (manufacturer/model, Android release/API level and app version). No serial, IMEI or Android ID is collected.
 
 Re-pairing replaces the control/device credentials, expires all pending/approved sessions and fails queued/running jobs. This is the credential-revocation action.
 

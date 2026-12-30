@@ -107,7 +107,7 @@ public final class SignalSettingsActivity extends Activity {
 
         LinearLayout hostingCard = card(root);
         hostingCard.addView(sectionHeading("AUTOMATIC CLOUD HOSTING"));
-        TextView hostingNote = text("Create your AgentDroid Signal Worker and D1 database directly in your own Cloudflare account. The app uploads its bundled backend, applies the database migrations and pairs this phone.");
+        TextView hostingNote = text("Automatic setup runs entirely on this phone. Enter your Cloudflare Account ID and a scoped API token, then tap Host AgentDroid on Cloudflare. AgentDroid creates or reuses D1, applies all bundled migrations, generates the private setup secret, uploads the Worker and pairs this phone. No computer, terminal, Node.js, npm or Wrangler login is required.");
         hostingNote.setTextColor(secondary);
         hostingCard.addView(hostingNote);
 
@@ -147,7 +147,7 @@ public final class SignalSettingsActivity extends Activity {
         hostingCard.addView(cloudflareHelp, helpParams);
         cloudflareHelp.setOnClickListener(v -> showCloudflareTokenGuide());
 
-        cloudflareDeployStatus = text("Not hosted yet. Verify your token first; it is kept only in memory and is never saved by AgentDroid.");
+        cloudflareDeployStatus = text("Not hosted yet. Enter the Account ID and API token, then tap Host AgentDroid on Cloudflare. The separate Verify button is optional; hosting repeats those checks automatically.");
         cloudflareDeployStatus.setTextColor(secondary);
         cloudflareDeployStatus.setTextSize(12);
         hostingCard.addView(cloudflareDeployStatus);
@@ -159,7 +159,7 @@ public final class SignalSettingsActivity extends Activity {
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         serverCard.addView(baseUrl, matchWrap());
 
-        TextView serverNote = text("Deploy the Worker in your Cloudflare account first. The address shown after deployment goes here; installing the APK does not create the cloud server.");
+        TextView serverNote = text("For a new setup, use Automatic Cloud Hosting above; AgentDroid fills this URL after deployment. This field is also available for connecting to an existing Worker hosted separately.");
         serverNote.setTextColor(secondary);
         serverNote.setTextSize(12);
         serverCard.addView(serverNote);
@@ -176,7 +176,7 @@ public final class SignalSettingsActivity extends Activity {
         workerStatus.setTextSize(12);
         serverCard.addView(workerStatus);
 
-        Button setupGuide = button("How to connect Cloudflare");
+        Button setupGuide = button("How automatic setup works");
         setupGuide.setTextSize(13);
         setupGuide.setTextColor(accent);
         setupGuide.setBackground(roundRect(colorAccentSurface(), 12, colorAccentBorder()));
@@ -569,35 +569,27 @@ public final class SignalSettingsActivity extends Activity {
     }
 
     private void showCloudflareSetupGuide() {
-        String commands = "cd bridge/cloudflare\n"
-                + "npm install\n"
-                + "npx wrangler login\n"
-                + "npx wrangler d1 create agentdroid-signal\n"
-                + "# Copy the returned database_id into wrangler.jsonc\n"
-                + "# Replace REPLACE_WITH_D1_DATABASE_ID\n"
-                + "npx wrangler d1 migrations apply agentdroid-signal --remote\n"
-                + "openssl rand -hex 32\n"
-                + "npx wrangler secret put SETUP_CODE\n"
-                + "npx wrangler deploy";
-
-        String guide = "Cloudflare is the remote server; AgentDroid is the phone client. Deploy it once from a computer with Node.js.\n\n"
-                + "1. Open the AgentDroid repository and enter bridge/cloudflare.\n"
-                + "2. Install dependencies and sign in to your own Cloudflare account with Wrangler.\n"
-                + "3. Create the agentdroid-signal D1 database. Copy its database_id into wrangler.jsonc, replacing REPLACE_WITH_D1_DATABASE_ID.\n"
-                + "4. Apply the five migrations, then generate a strong secret with openssl rand -hex 32.\n"
-                + "5. Run wrangler secret put SETUP_CODE and paste that generated secret when prompted. Keep it private.\n"
-                + "6. Deploy the Worker. Copy its https://…workers.dev address.\n"
-                + "7. Paste that address here and tap Test Worker connection. Then enter the same SETUP_CODE here and tap Pair.\n\n"
-                + "The BROWSER binding is already declared in the repository for Cloudflare Browser Run. It does not require an API token in this Worker-binding setup. The public Worker root intentionally returns 404; use Test Worker connection instead.";
+        String guide = "You can provision the complete Signal backend from this screen. You do not need to run the terminal commands from the repository README.\n\n"
+                + "ONE-TIME ACCOUNT ACCESS\n"
+                + "1. Open your Cloudflare dashboard and create an API Token scoped to the account that will host AgentDroid.\n"
+                + "2. Grant D1 Write and Workers Scripts Write. Do not use your Global API Key.\n"
+                + "3. Copy the 32-character Account ID from the Cloudflare account overview.\n\n"
+                + "AUTOMATIC SETUP ON THIS PHONE\n"
+                + "1. Enter the Account ID and paste the API Token in Automatic Cloud Hosting.\n"
+                + "2. Optionally tap Verify Cloudflare access. This is read-only; the Host button also verifies access automatically.\n"
+                + "3. Tap Host AgentDroid on Cloudflare and confirm. AgentDroid creates or reuses its D1 database, applies the five bundled migrations, generates a random SETUP_CODE, uploads the Worker with its D1 and Browser bindings, checks /api/health and pairs this phone.\n\n"
+                + "The API token is used directly with Cloudflare over HTTPS, held only in memory and cleared from the field when hosting starts. It is not saved in app preferences or uploaded to the Worker. The app generates and installs SETUP_CODE itself; you do not need to run openssl or wrangler secret put.\n\n"
+                + "Cloudflare may apply account-plan usage limits or charges. Browser Run - Edit is not required because the Worker uses the BROWSER binding. Keep AgentDroid open until the deployment and pairing status reports success.";
 
         new AlertDialog.Builder(this)
-                .setTitle("Connect Cloudflare")
+                .setTitle("Automatic Cloudflare setup")
                 .setMessage(guide)
-                .setNeutralButton("Copy commands", (dialog, which) -> {
-                    ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                    if (clipboard != null) {
-                        clipboard.setPrimaryClip(ClipData.newPlainText("AgentDroid Cloudflare setup", commands));
-                        Toast.makeText(this, "Deployment commands copied.", Toast.LENGTH_SHORT).show();
+                .setNeutralButton("Open Cloudflare API Tokens", (dialog, which) -> {
+                    try {
+                        startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("https://dash.cloudflare.com/profile/api-tokens")));
+                    } catch (RuntimeException error) {
+                        Toast.makeText(this, "Could not open the Cloudflare dashboard.", Toast.LENGTH_LONG).show();
                     }
                 })
                 .setPositiveButton("Close", null)
