@@ -3,6 +3,7 @@ package studio.topt.agentdroid;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
+import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -10,6 +11,8 @@ import android.graphics.Typeface;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Build;
+import android.os.PersistableBundle;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -764,8 +767,16 @@ public final class SignalSettingsActivity extends Activity {
         String privateUrl = base + "/secret=" + code + "/";
         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboard != null) {
-            clipboard.setPrimaryClip(ClipData.newPlainText("AgentDroid private URL", privateUrl));
-            Toast.makeText(this, "Private URL copied. Treat it as a private access link.", Toast.LENGTH_LONG).show();
+            ClipData clip = ClipData.newPlainText("AgentDroid private URL", privateUrl);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                PersistableBundle extras = new PersistableBundle();
+                extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+                clip.getDescription().setExtras(extras);
+            }
+            clipboard.setPrimaryClip(clip);
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
+                Toast.makeText(this, "Private URL copied. Treat it as a private access link.", Toast.LENGTH_LONG).show();
+            }
         }
     }
 
