@@ -339,7 +339,7 @@ MINIFIER="$APK_ROOT/scripts/minify-page-inspector.js"
 if ! grep -Fq 'minify-page-inspector.js' "$APK_ROOT/build.sh" \
         || ! grep -Fq 'MINIFIED_PAGE_INSPECTOR' "$APK_ROOT/build.sh" \
         || ! grep -Fq '"minify": true' "$ROOT/bridge/cloudflare/wrangler.jsonc" \
-        || ! grep -Fq 'minify: true' "$ROOT/bridge/cloudflare/wrangler.build.jsonc" \
+        || ! grep -Fq '"minify": true' "$ROOT/bridge/cloudflare/wrangler.build.jsonc" \
         || ! grep -Fq '"esbuild": "0.28.2"' "$ROOT/bridge/cloudflare/package.json" \
         || [[ ! -s "$MINIFIER" ]]; then
     echo 'Production builds must minify embedded browser JavaScript and the Cloudflare Worker with pinned tooling.' >&2
