@@ -60,8 +60,9 @@ ANDROID_JAR="${ANDROID_JAR:-$SDK_ROOT/platforms/android-${ANDROID_API_LEVEL}/and
 BUILD_TOOLS_DIR="$SDK_ROOT/build-tools/$ANDROID_BUILD_TOOLS_VERSION"
 AAPT2="${AAPT2:-$BUILD_TOOLS_DIR/aapt2}"
 APKSIGNER="${APKSIGNER:-$BUILD_TOOLS_DIR/apksigner}"
+ZIPALIGN="${ZIPALIGN:-$BUILD_TOOLS_DIR/zipalign}"
 
-for file in "$ANDROID_JAR" "$AAPT2" "$APKSIGNER" "$PROJECT_DIR/AndroidManifest.xml" "$PROJECT_DIR/proguard-rules.pro"; do
+for file in "$ANDROID_JAR" "$AAPT2" "$APKSIGNER" "$ZIPALIGN" "$PROJECT_DIR/AndroidManifest.xml" "$PROJECT_DIR/proguard-rules.pro"; do
     [[ -s "$file" ]] || fail "Required Android build input is missing: $file"
 done
 [[ -d "$PROJECT_DIR/src" && -d "$PROJECT_DIR/res" ]] || fail 'src/ or res/ directory is missing.'
@@ -234,15 +235,17 @@ printf '\n[4/5] Package and sign AgentDroid APK\n'
 UNSIGNED_APK="$BIN_DIR/app-unsigned.apk"
 cp "$BIN_DIR/resources.apk" "$UNSIGNED_APK"
 for dex_file in "${DEX_FILES[@]}"; do
-    (cd "$DEX_DIR" && zip -q "$UNSIGNED_APK" "$(basename -- "$dex_file")")
+    (cd "$DEX_DIR" && zip -9 -q "$UNSIGNED_APK" "$(basename -- "$dex_file")")
 done
-(cd "$LIB_RESOURCES_DIR" && zip -qr "$UNSIGNED_APK" .)
+(cd "$LIB_RESOURCES_DIR" && zip -9 -qr "$UNSIGNED_APK" .)
 unzip -Z1 "$UNSIGNED_APK" | grep -Fqx 'okhttp3/internal/publicsuffix/PublicSuffixDatabase.list' \
     || fail 'OkHttp PublicSuffixDatabase.list is missing from the APK.'
 
+ALIGNED_APK="$BIN_DIR/app-aligned.apk"
+"$ZIPALIGN" -f -v 4 "$UNSIGNED_APK" "$ALIGNED_APK" >/dev/null
 "$APKSIGNER" sign --ks "$KEYSTORE" --ks-type PKCS12 \
     --ks-pass env:AIBROWSER_KEYSTORE_PASS --key-pass env:AIBROWSER_KEYSTORE_PASS \
-    --ks-key-alias "$KEY_ALIAS" --out "$TARGET_APK" "$UNSIGNED_APK"
+    --ks-key-alias "$KEY_ALIAS" --out "$TARGET_APK" "$ALIGNED_APK"
 
 printf '\n[5/5] Verify manifest, DEX, APK integrity and signature\n'
 BADGING="$BIN_DIR/apk-badging.txt"
@@ -253,6 +256,7 @@ grep -Fq "minSdkVersion:'23'" "$BADGING" || fail 'APK minSdkVersion is not 23.'
 grep -Fq "targetSdkVersion:'$ANDROID_API_LEVEL'" "$BADGING" || fail 'APK targetSdkVersion does not match the Android SDK target.'
 unzip -Z1 "$TARGET_APK" | grep -Eq '^classes[0-9]*[.]dex$' || fail 'No DEX bytecode was found in the APK.'
 unzip -t "$TARGET_APK" >/dev/null || fail 'APK ZIP integrity verification failed.'
+"$ZIPALIGN" -c -v 4 "$TARGET_APK" >/dev/null || fail 'APK ZIP alignment verification failed.'
 "$APKSIGNER" verify --verbose --print-certs "$TARGET_APK" > "$OUTPUT_DIR/SIGNATURE-VERIFICATION.txt"
 sha256sum "$TARGET_APK" > "$OUTPUT_DIR/SHA256SUMS.txt"
 {
