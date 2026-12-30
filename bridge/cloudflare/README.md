@@ -38,7 +38,7 @@ The challenge proves that the requester who opened the URL received the matching
 
 ## Routes
 
-- GET /api/health — public deployment check. Returns only Worker, D1 and pairing-secret readiness; it does not expose credentials or device data. Use AgentDroid > Signal > Test Worker connection.
+- GET /api/health — public deployment check. Returns Worker, D1, required-table migration and pairing-secret readiness; it does not expose credentials or device data. Use AgentDroid > Signal > Test Worker connection.
 - The public root route intentionally returns a generic 404. Do not use the root URL as a health check.
 
 The root project file [AGENTDROID_CONTROL.md](../../AGENTDROID_CONTROL.md) is the authoritative operator contract. It contains the exact URL grammar and instructions for ChatGPT.
