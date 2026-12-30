@@ -171,7 +171,7 @@ public final class SignalSettingsActivity extends Activity {
         LinearLayout codeCard = card(root);
         codeCard.addView(sectionHeading("PRIVATE ACCESS CODE"));
         codeCard.addView(label("12-digit control code"));
-        controlCode = field("Exactly 12 decimal digits", InputType.TYPE_CLASS_NUMBER);
+        controlCode = field("12-digit code (hidden)", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         controlCode.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12)});
         controlCode.setSingleLine(true);
         codeCard.addView(controlCode, matchWrap());
@@ -344,7 +344,7 @@ public final class SignalSettingsActivity extends Activity {
             if (saved.length() == 12) {
                 controlCode.setText(saved);
                 String base = SignalBridgeClient.normalizeBaseUrl(baseUrl.getText().toString());
-                if (base != null) accessUrl.setText(base + "/secret=" + saved + "/");
+                if (base != null) accessUrl.setText(redactedPrivateUrl(base));
                 String deviceToken = BridgeCredentialStore.readDeviceToken(this);
                 status.setText(deviceToken.isEmpty()
                         ? "A 12-digit control code is stored encrypted. This phone still needs pairing."
@@ -412,7 +412,7 @@ public final class SignalSettingsActivity extends Activity {
     private void refreshPrivateUrlPreview(String normalizedBase) {
         if (normalizedBase == null) return;
         String code = controlCode.getText().toString().trim();
-        if (isControlCode(code)) accessUrl.setText(normalizedBase + "/secret=" + code + "/");
+        if (isControlCode(code)) accessUrl.setText(redactedPrivateUrl(normalizedBase));
     }
 
     private static boolean isControlCode(String value) {
@@ -481,7 +481,7 @@ public final class SignalSettingsActivity extends Activity {
                     pairButton.setEnabled(true);
                     if (testWorkerButton != null) testWorkerButton.setEnabled(true);
                     setupCode.setText("");
-                    accessUrl.setText(base + "/secret=" + code + "/");
+                    accessUrl.setText(redactedPrivateUrl(base));
                     status.setText("PAIRED · 12-digit URL code · " + SignalBridgeClient.getLastProtocolLabel()
                             + " transport · device token encrypted on this phone. All previous sessions have been invalidated.");
                     Toast.makeText(this, "Signal Bridge paired. A 20-digit approval is required for each new AI session.", Toast.LENGTH_LONG).show();
@@ -675,7 +675,7 @@ public final class SignalSettingsActivity extends Activity {
                 runOnUiThread(() -> {
                     baseUrl.setText(deployed.baseUrl);
                     setupCode.setText(deployed.setupCode);
-                    accessUrl.setText(deployed.baseUrl + "/secret=" + control + "/");
+                    accessUrl.setText(redactedPrivateUrl(deployed.baseUrl));
                     status.setText("Cloudflare Worker deployed. Pairing this phone…");
                     cloudflareDeployStatus.setText("Worker and D1 are online. Pairing this Android device…");
                 });
@@ -701,7 +701,7 @@ public final class SignalSettingsActivity extends Activity {
                 runOnUiThread(() -> {
                     baseUrl.setText(deployed.baseUrl);
                     setupCode.setText("");
-                    accessUrl.setText(deployed.baseUrl + "/secret=" + control + "/");
+                    accessUrl.setText(redactedPrivateUrl(deployed.baseUrl));
                     status.setText("PAIRED · Cloudflare Worker · D1 database · device token encrypted on this phone.");
                     cloudflareDeployStatus.setText("HOSTED AND CONNECTED · " + deployed.baseUrl
                             + "\nDatabase: " + deployed.databaseName
@@ -717,7 +717,7 @@ public final class SignalSettingsActivity extends Activity {
                     if (partial != null) {
                         baseUrl.setText(partial.baseUrl);
                         setupCode.setText(partial.setupCode);
-                        accessUrl.setText(partial.baseUrl + "/secret=" + control + "/");
+                        accessUrl.setText(redactedPrivateUrl(partial.baseUrl));
                         cloudflareDeployStatus.setText("Worker deployed, but automatic pairing failed: " + detail
                                 + "\nThe generated SETUP_CODE is placed in the pairing field; retry Pair and activate private URL.");
                     } else {
@@ -743,19 +743,30 @@ public final class SignalSettingsActivity extends Activity {
         return code.toString();
     }
 
+    private String redactedPrivateUrl(String normalizedBase) {
+        return normalizedBase + "/secret=••••••••••••/";
+    }
+
     private void copyAccessUrl() {
-        String value = accessUrl.getText().toString().trim();
-        String deviceToken;
-        try { deviceToken = BridgeCredentialStore.readDeviceToken(this); }
-        catch (Exception e) { deviceToken = ""; }
-        if (!value.startsWith("https://") || value.contains("Pair this app") || deviceToken.isEmpty()) {
+        String base = SignalBridgeClient.normalizeBaseUrl(baseUrl.getText().toString());
+        String code = "";
+        String deviceToken = "";
+        try {
+            code = BridgeCredentialStore.readControlCode(this);
+            deviceToken = BridgeCredentialStore.readDeviceToken(this);
+        } catch (Exception e) {
+            Toast.makeText(this, "Could not read the encrypted private connection credentials.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (base == null || !isControlCode(code) || deviceToken.isEmpty()) {
             Toast.makeText(this, "Pair AgentDroid before copying the private URL.", Toast.LENGTH_SHORT).show();
             return;
         }
+        String privateUrl = base + "/secret=" + code + "/";
         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboard != null) {
-            clipboard.setPrimaryClip(ClipData.newPlainText("AgentDroid private URL", value));
-            Toast.makeText(this, "Private URL copied.", Toast.LENGTH_SHORT).show();
+            clipboard.setPrimaryClip(ClipData.newPlainText("AgentDroid private URL", privateUrl));
+            Toast.makeText(this, "Private URL copied. Treat it as a private access link.", Toast.LENGTH_LONG).show();
         }
     }
 
