@@ -6,8 +6,20 @@ fail() {
     printf 'Version consistency check failed: %s\n' "$1" >&2
     exit 1
 }
-manifest_version_name="$(sed -nE 's/^[[:space:]]*android:versionName="([^"]+)".*/\1/p' "$APK_ROOT/AndroidManifest.xml" | sed -n '1p')"
-manifest_version_code="$(sed -nE 's/^[[:space:]]*android:versionCode="([^"]+)".*/\1/p' "$APK_ROOT/AndroidManifest.xml" | sed -n '1p')"
+manifest_version_name="$(python3 - "$APK_ROOT/AndroidManifest.xml" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+print(root.get("{http://schemas.android.com/apk/res/android}versionName", ""))
+PY
+)"
+manifest_version_code="$(python3 - "$APK_ROOT/AndroidManifest.xml" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+print(root.get("{http://schemas.android.com/apk/res/android}versionCode", ""))
+PY
+)"
 build_version_name="$(sed -nE 's/^APP_VERSION_NAME="\$\{APP_VERSION_NAME:-([^}]+)\}"$/\1/p' "$APK_ROOT/build.sh" | sed -n '1p')"
 build_version_code="$(sed -nE 's/^APP_VERSION_CODE="\$\{APP_VERSION_CODE:-([^}]+)\}"$/\1/p' "$APK_ROOT/build.sh" | sed -n '1p')"
 readme_apk_name="$(grep -Eo 'AgentDroid-[0-9]+[.][0-9]+[.][0-9]+[.]apk' "$ROOT/README.md" | sed -n '1p')"
