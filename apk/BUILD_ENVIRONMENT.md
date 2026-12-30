@@ -17,6 +17,7 @@ AgentDroid uses a small shell build pipeline with the installed Android SDK. It 
 ## Requirements
 
 - JDK 17 or newer.
+- Node.js 22 or newer and npm (for bundling/minifying the embedded browser scripts and Cloudflare Worker).
 - Android SDK Platform 36.
 - Android SDK Build Tools 36.0.0.
 - `zip`, `unzip`, `curl`, `sha256sum`.
