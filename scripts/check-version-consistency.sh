@@ -14,7 +14,7 @@ build_version_name="$(sed -nE 's/^APP_VERSION_NAME="\$\{APP_VERSION_NAME:-([^}]+
 build_version_code="$(sed -nE 's/^APP_VERSION_CODE="\$\{APP_VERSION_CODE:-([^}]+)\}"$/\1/p' "$ROOT/build.sh" | sed -n '1p')"
 readme_apk_name="$(grep -Eo 'AgentDroid-[0-9]+[.][0-9]+[.][0-9]+[.]apk' "$ROOT/README.md" | sed -n '1p')"
 readme_version_name="$(grep -Eo '[0-9]+[.][0-9]+[.][0-9]+' "$ROOT/README.md" | sed -n '1p')"
-readme_version_code="$(grep -Eo 'version code [0-9]+' "$ROOT/README.md" | sed -n '1p' | grep -Eo '[0-9]+')"
+readme_version_code="$(grep -Eo 'version code [^0-9]*[0-9]+' "$ROOT/README.md" | sed -n '1p' | grep -Eo '[0-9]+')"
 
 [[ -n "$manifest_version_name" ]] || fail 'AndroidManifest.xml has no android:versionName.'
 [[ -n "$manifest_version_code" ]] || fail 'AndroidManifest.xml has no android:versionCode.'
