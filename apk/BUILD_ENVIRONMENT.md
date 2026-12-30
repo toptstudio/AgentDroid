@@ -11,6 +11,7 @@ AgentDroid uses a small shell build pipeline with the installed Android SDK. It 
 | HTTPS transport | OkHttp 5.5.1 | HTTP/2 via ALPN with HTTP/1.1 fallback; shared connection pool |
 | Shrinking/optimization/obfuscation/DEX | R8 8.1.56 | Compiled classes and pinned runtime JARs |
 | Packaging | `zip` | Resource APK and generated DEX |
+| Alignment | Android Build Tools `zipalign` | Unsigned APK before signing |
 | Signing | Android Build Tools `apksigner` | AgentDroid PKCS#12 key |
 | Verification | `aapt2`, `unzip`, `apksigner verify` | Final APK |
 
