@@ -398,7 +398,7 @@ public final class SignalSettingsActivity extends Activity {
                     }
                 }
                 prefs.edit().putString("signal_bridge_url", base).apply();
-                refreshPrivateUrlPreview(base);
+                updatePrivateUrlNotice(base);
             }
         });
         controlCode.addTextChangedListener(new TextWatcher() {
@@ -414,7 +414,7 @@ public final class SignalSettingsActivity extends Activity {
                     }
                     BridgeCredentialStore.saveControlCode(SignalSettingsActivity.this, candidate);
                     String base = SignalBridgeClient.normalizeBaseUrl(baseUrl.getText().toString());
-                    refreshPrivateUrlPreview(base);
+                    updatePrivateUrlNotice(base);
                     status.setText("12-digit URL code saved encrypted on this phone. Pair to activate it.");
                 } catch (Exception e) {
                     status.setText("Could not securely save the URL code: " + e.getMessage());
@@ -423,9 +423,9 @@ public final class SignalSettingsActivity extends Activity {
         });
     }
 
-    private void refreshPrivateUrlPreview(String normalizedBase) {
+    private void updatePrivateUrlNotice(String normalizedBase) {
         if (normalizedBase == null) return;
-        accessUrl.setText(redactedPrivateUrl(normalizedBase));
+        accessUrl.setText("Private access URL is hidden. Use Copy private URL only when you need the link.");
     }
 
     private static boolean isControlCode(String value) {
@@ -464,7 +464,7 @@ public final class SignalSettingsActivity extends Activity {
             boolean urlSaved = getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                     .putString("signal_bridge_url", base).commit();
             if (!urlSaved) throw new IllegalStateException("Could not save the Signal server address.");
-            refreshPrivateUrlPreview(base);
+            updatePrivateUrlNotice(base);
         } catch (Exception e) {
             status.setText("Could not save the pairing details securely: " + e.getMessage());
             return;
@@ -494,7 +494,7 @@ public final class SignalSettingsActivity extends Activity {
                     pairButton.setEnabled(true);
                     if (testWorkerButton != null) testWorkerButton.setEnabled(true);
                     setupCode.setText("");
-                    accessUrl.setText(redactedPrivateUrl(base));
+                    accessUrl.setText("Private access URL is hidden. Use Copy private URL only when you need the link.");
                     status.setText("PAIRED · 12-digit URL code · " + SignalBridgeClient.getLastProtocolLabel()
                             + " transport · device token encrypted on this phone. All previous sessions have been invalidated.");
                     Toast.makeText(this, "Signal Bridge paired. A 20-digit approval is required for each new AI session.", Toast.LENGTH_LONG).show();
@@ -788,7 +788,7 @@ public final class SignalSettingsActivity extends Activity {
                     if (partial != null) {
                         baseUrl.setText(partial.baseUrl);
                         setupCode.setText(partial.setupCode);
-                        accessUrl.setText(redactedPrivateUrl(partial.baseUrl));
+                        accessUrl.setText("Private access URL is hidden. Use Copy private URL only when you need the link.");
                         cloudflareDeployStatus.setText("Worker deployed, but automatic pairing failed: " + detail
                                 + "\nThe generated SETUP_CODE is placed in the pairing field; retry Pair and activate private URL.");
                     } else {
