@@ -31,19 +31,23 @@ public final class PageInspector {
     private PageInspector() { }
 
     public static void inspect(WebView webView, final Callback callback) {
-        if (webView == null) {
-            callback.onError("Browser is not ready.");
+        if (webView == null || callback == null) {
+            if (callback != null) callback.onError("Browser is not ready.");
             return;
         }
-        webView.evaluateJavascript(INSPECT_SCRIPT, new ValueCallback<String>() {
-            @Override public void onReceiveValue(String value) {
-                try {
-                    callback.onResult(parseJsonResult(value));
-                } catch (Exception e) {
-                    callback.onError("Could not read the page snapshot: " + e.getMessage());
+        try {
+            webView.evaluateJavascript(INSPECT_SCRIPT, new ValueCallback<String>() {
+                @Override public void onReceiveValue(String value) {
+                    try {
+                        callback.onResult(parseJsonResult(value));
+                    } catch (Exception e) {
+                        callback.onError("Could not read the page snapshot: " + e.getMessage());
+                    }
                 }
-            }
-        });
+            });
+        } catch (RuntimeException error) {
+            callback.onError("Browser renderer stopped during page inspection.");
+        }
     }
 
     public static void crawlSameOrigin(final WebView webView, final CrawlCallback callback) {
@@ -51,15 +55,19 @@ public final class PageInspector {
             if (callback != null) callback.onError("Browser is not ready.");
             return;
         }
-        webView.evaluateJavascript(CRAWL_SCRIPT, new ValueCallback<String>() {
-            @Override public void onReceiveValue(String value) {
-                new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-                    @Override public void run() {
-                        pollCrawl(webView, callback, 0);
-                    }
-                }, CRAWL_POLL_INTERVAL_MS);
-            }
-        });
+        try {
+            webView.evaluateJavascript(CRAWL_SCRIPT, new ValueCallback<String>() {
+                @Override public void onReceiveValue(String value) {
+                    new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                        @Override public void run() {
+                            pollCrawl(webView, callback, 0);
+                        }
+                    }, CRAWL_POLL_INTERVAL_MS);
+                }
+            });
+        } catch (RuntimeException error) {
+            callback.onError("Browser renderer stopped before the crawl could start.");
+        }
     }
 
     public static void cancelCrawl(WebView webView) {
