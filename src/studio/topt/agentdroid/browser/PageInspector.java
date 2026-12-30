@@ -69,15 +69,16 @@ public final class PageInspector {
     }
 
     private static void pollCrawl(final WebView webView, final CrawlCallback callback, final int attempt) {
-        if (webView == null) {
-            callback.onError("Browser was closed during the crawl.");
+        if (webView == null || !webView.isAttachedToWindow()) {
+            callback.onError("Browser renderer stopped or the browser was closed during the crawl.");
             return;
         }
         if (attempt >= CRAWL_MAX_POLLS) {
             callback.onError("The same-site crawl timed out. Try a smaller or faster site.");
             return;
         }
-        webView.evaluateJavascript("JSON.stringify(window.__agentdroidCrawlState || {})", new ValueCallback<String>() {
+        try {
+            webView.evaluateJavascript("JSON.stringify(window.__agentdroidCrawlState || {})", new ValueCallback<String>() {
             @Override public void onReceiveValue(String value) {
                 try {
                     JSONObject state = parseJsonResult(value);
@@ -97,7 +98,10 @@ public final class PageInspector {
                     }
                 }, CRAWL_POLL_INTERVAL_MS);
             }
-        });
+            });
+        } catch (RuntimeException error) {
+            callback.onError("Browser renderer stopped during the crawl.");
+        }
     }
 
     private static JSONObject parseJsonResult(String value) throws Exception {
