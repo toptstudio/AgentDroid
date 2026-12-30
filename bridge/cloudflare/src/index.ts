@@ -350,7 +350,8 @@ function hasBlockedButtonIntent(label: string): boolean {
     "pay", "purchase", "buy", "order", "delete", "remove", "send", "submit",
     "transfer", "checkout", "publish", "post", "unsubscribe", "revoke",
     "authorize", "approve", "accept", "reject", "confirm", "payment",
-    "withdraw", "upgrade", "subscribe", "sign", "logout", "disconnect"
+    "withdraw", "upgrade", "subscribe", "sign", "logout", "disconnect",
+    "cancel", "reset", "verify", "block", "unblock"
   ]);
   let token = "";
   const normalized = label.toLowerCase();
