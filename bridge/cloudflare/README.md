@@ -49,6 +49,8 @@ The app finds the zone, reads its current Bot Management configuration, updates 
 
 This is a zone-level preference, not a universal bypass. Other WAF/custom rules, rate limits, authentication requirements, origin controls and the website itself can still deny access. The setting cannot authorize crawlers on domains that are not in the user's Cloudflare account.
 
+**Do not enter a `workers.dev` address into this action.** A `workers.dev` hostname is served through Cloudflare's shared managed zone; it is not a zone in the account's Cloudflare Websites list, so the Zone Bot Management API cannot change its AI crawler policy. Cloudflare also enforces Browser Integrity Check on `workers.dev` hostnames and does not let individual Worker owners disable it. Automated clients should send a descriptive `User-Agent`. For more control, serve the Worker on a custom domain in a zone you own and create any required narrow security exception there. This AI Website Access button changes zone AI policies; it does not configure Worker routing or Browser Integrity Check.
+
 ### Manual deployment (optional)
 
 Use this route only when you prefer to deploy from a computer or are not using the app's automatic host setup. Prerequisites: Cloudflare account, Node.js/npm and Wrangler.

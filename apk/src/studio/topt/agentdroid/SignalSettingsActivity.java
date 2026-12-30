@@ -888,7 +888,7 @@ public final class SignalSettingsActivity extends Activity {
         domainInput.setSingleLine(true);
         new AlertDialog.Builder(this)
                 .setTitle("Choose a Cloudflare website")
-                .setMessage("Enter the root domain exactly as it appears in your Cloudflare Websites list. You can also paste its HTTPS URL.")
+                .setMessage("Enter a root website domain that appears in your Cloudflare Websites list, such as example.com. You can also paste its HTTPS URL. AgentDroid workers.dev addresses cannot be configured here.")
                 .setView(domainInput)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Continue", (dialog, which) -> {

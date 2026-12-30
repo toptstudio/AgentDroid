@@ -248,6 +248,9 @@ public final class CloudflareProvisioner {
         } catch (IllegalArgumentException invalidDomain) {
             throw new IllegalArgumentException("The website domain is not valid.");
         }
+        if ("workers.dev".equals(domain) || domain.endsWith(".workers.dev")) {
+            throw new IllegalArgumentException("This is a Cloudflare workers.dev address, not a website zone in your Cloudflare Websites list. Cloudflare manages the shared workers.dev zone, so its AI crawler policy cannot be changed with the Zone Bot Management API. To use this button, enter a root domain you own that is listed under Cloudflare Websites, such as example.com. To make the AgentDroid Worker itself easier for automated clients to reach, use a descriptive User-Agent or attach a custom domain and create a narrowly scoped security rule; the workers.dev Browser Integrity Check cannot be disabled per Worker.");
+        }
         if (domain.length() > 253 || domain.indexOf('.') < 1
                 || domain.matches("[0-9.]+")) {
             throw new IllegalArgumentException("Enter a Cloudflare root domain such as example.com, not an IP address.");

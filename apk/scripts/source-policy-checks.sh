@@ -245,6 +245,11 @@ if ! grep -Fq 'update.put("ai_user", "disabled")' "$CLOUDFLARE_PROVISIONER" \
     echo 'AI crawling access must allow agent/search traffic, enable managed preference sync and disable the AI link-maze deterrent.' >&2
     exit 1
 fi
+if ! grep -Fq 'domain.endsWith(".workers.dev")' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq 'shared workers.dev zone' "$CLOUDFLARE_PROVISIONER"; then
+    echo 'The AI website access action must explain that workers.dev is not a configurable zone.' >&2
+    exit 1
+fi
 if ! grep -Fq '"ai_training"' "$CLOUDFLARE_PROVISIONER" \
         || grep -Eq 'put\("ai_training",[[:space:]]*"disabled"\)' "$CLOUDFLARE_PROVISIONER"; then
     echo 'AI website access must preserve the existing AI training preference.' >&2
