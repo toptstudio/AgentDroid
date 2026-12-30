@@ -49,7 +49,7 @@ function javaStringLiteral(value) {
 
 function minifyConstant(javaSource, name) {
   const declaration = new RegExp(
-    "private static final String " + name + " = (\\\"(?:\\\\\\\\.|[^\\\"\\\\\\\\])*\\\");"
+    "private static final String " + name + " = (\"(?:\\\\.|[^\"\\\\])*\");"
   );
   const match = declaration.exec(javaSource);
   if (!match) throw new Error("Could not find Java string constant " + name + ".");
