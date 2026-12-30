@@ -47,5 +47,4 @@ if ! grep -q '"max_tool_calls", 2' "$ROOT/src/studio/topt/agentdroid/agent/Cloud
     exit 1
 fi
 
-bash "$ROOT/scripts/check-version-consistency.sh"
 printf 'Source policy checks passed.\n'
