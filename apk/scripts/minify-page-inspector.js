@@ -49,12 +49,12 @@ function javaStringLiteral(value) {
 
 function minifyConstant(javaSource, name) {
   const declaration = new RegExp(
-    "(private\\\\s+static\\\\s+final\\\\s+String\\\\s+" + name +
-    "\\\\s*=\\\\s*)(\\\"(?:\\\\\\\\.|[^\\\"\\\\\\\\])*\\\")(;)"
+    "private static final String " + name + " = (\\\"(?:\\\\\\\\.|[^\\\"\\\\\\\\])*\\\");"
   );
   const match = declaration.exec(javaSource);
   if (!match) throw new Error("Could not find Java string constant " + name + ".");
-  const original = JSON.parse(match[2]);
+  const javaLiteral = match[1];
+  const original = JSON.parse(javaLiteral);
   const result = esbuild.transformSync(original, {
     loader: "js",
     target: "es2020",
@@ -62,7 +62,7 @@ function minifyConstant(javaSource, name) {
     legalComments: "none"
   }).code.trim();
   new vm.Script(result, { filename: name + ".min.js" });
-  const replacement = match[1] + javaStringLiteral(result) + match[3];
+  const replacement = match[0].replace(javaLiteral, javaStringLiteral(result));
   return {
     source: javaSource.slice(0, match.index) + replacement + javaSource.slice(match.index + match[0].length),
     before: Buffer.byteLength(original, "utf8"),
