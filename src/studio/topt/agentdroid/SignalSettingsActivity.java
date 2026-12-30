@@ -108,7 +108,7 @@ public final class SignalSettingsActivity extends Activity {
         hostingCard.addView(hostingNote);
 
         hostingCard.addView(label("Cloudflare Account ID"));
-        cloudflareAccountId = field("32-character Account ID", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        cloudflareAccountId = field("32-character Account ID", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         cloudflareAccountId.setSingleLine(true);
         hostingCard.addView(cloudflareAccountId, matchWrap());
 
@@ -219,7 +219,7 @@ public final class SignalSettingsActivity extends Activity {
         accessUrl = text("Pair this app to create your private URL.");
         accessUrl.setTextColor(primary);
         accessUrl.setTextSize(13);
-        accessUrl.setTextIsSelectable(true);
+        accessUrl.setTextIsSelectable(false);
         accessUrl.setPadding(dp(12), dp(12), dp(12), dp(12));
         accessUrl.setBackground(roundRect(0xfff4f7fb, 10, 0xffe3eaf2));
         urlCard.addView(accessUrl, matchWrap());
@@ -341,16 +341,14 @@ public final class SignalSettingsActivity extends Activity {
     private void loadSavedValues() {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         baseUrl.setText(prefs.getString("signal_bridge_url", ""));
-        cloudflareAccountId.setText(prefs.getString("signal_cloudflare_account_id", ""));
+        prefs.edit().remove("signal_cloudflare_account_id").apply();
         try {
-            String saved = BridgeCredentialStore.readControlCode(this);
-            if (saved.length() == 12) {
+            if (BridgeCredentialStore.hasControlCode(this)) {
                 String base = SignalBridgeClient.normalizeBaseUrl(baseUrl.getText().toString());
                 if (base != null) accessUrl.setText(redactedPrivateUrl(base));
-                String deviceToken = BridgeCredentialStore.readDeviceToken(this);
-                status.setText(deviceToken.isEmpty()
-                        ? "A private control code is stored encrypted. Generate or enter a code to pair this phone."
-                        : "PAIRED · Private URL code and device credential are stored encrypted on this phone.");
+                status.setText(BridgeCredentialStore.hasDeviceToken(this)
+                        ? "PAIRED · Private URL code and device credential are stored encrypted on this phone."
+                        : "A private control code is stored encrypted. Generate or enter a code to pair this phone.");
                 if (workerStatus != null) workerStatus.setText("Saved Worker URL found. Test the connection to check its deployment and D1 database.");
             }
         } catch (Exception e) {
@@ -645,14 +643,29 @@ public final class SignalSettingsActivity extends Activity {
         final String control = code;
         final String apiToken = token;
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        String workerName = prefs.getString("signal_cloudflare_worker_name", "");
-        if (workerName.isEmpty()) {
-            workerName = CloudflareProvisioner.newWorkerName();
-            prefs.edit().putString("signal_cloudflare_worker_name", workerName).apply();
+        final String chosenWorkerName;
+        try {
+            String workerName = BridgeCredentialStore.readCloudflareWorkerName(this);
+            if (workerName.isEmpty()) {
+                String legacyWorkerName = prefs.getString("signal_cloudflare_worker_name", "");
+                if (!legacyWorkerName.isEmpty()) {
+                    workerName = legacyWorkerName;
+                    BridgeCredentialStore.saveCloudflareWorkerName(this, workerName);
+                }
+            }
+            if (workerName.isEmpty()) {
+                workerName = CloudflareProvisioner.newWorkerName();
+                BridgeCredentialStore.saveCloudflareWorkerName(this, workerName);
+            }
+            chosenWorkerName = workerName;
+            prefs.edit().remove("signal_cloudflare_worker_name")
+                    .remove("signal_cloudflare_account_id").apply();
+        } catch (Exception storageError) {
+            cloudflareDeployStatus.setText("Could not prepare encrypted Cloudflare deployment settings: "
+                    + storageError.getClass().getSimpleName());
+            cloudflareDeployStatus.setTextColor(0xffb54742);
+            return;
         }
-        final String chosenWorkerName = workerName;
-
-        prefs.edit().putString("signal_cloudflare_account_id", account).apply();
         cloudflareApiToken.setText("");
         deployCloudflareButton.setEnabled(false);
         if (testWorkerButton != null) testWorkerButton.setEnabled(false);
@@ -671,7 +684,8 @@ public final class SignalSettingsActivity extends Activity {
                 final CloudflareProvisioner.Deployment deployed = deployment;
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                         .putString("signal_bridge_url", deployed.baseUrl)
-                        .putString("signal_cloudflare_worker_name", deployed.workerName)
+                        .remove("signal_cloudflare_account_id")
+                        .remove("signal_cloudflare_worker_name")
                         .apply();
                 BridgeCredentialStore.saveControlCode(this, control);
                 runOnUiThread(() -> {
