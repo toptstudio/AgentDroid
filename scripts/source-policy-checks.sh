@@ -51,6 +51,18 @@ if ! grep -q 'verifyCloudflareAccess()' "$SIGNAL_SETTINGS"; then
     echo 'Signal settings must expose the read-only Cloudflare access check.' >&2
     exit 1
 fi
+if grep -q 'LOCAL EXECUTOR' "$MAIN_ACTIVITY" || grep -q 'pageStatus' "$MAIN_ACTIVITY"; then
+    echo 'Redundant readiness and duplicate page URL text must stay removed from the browser UI.' >&2
+    exit 1
+fi
+if ! grep -q 'R.drawable.ic_status_ready' "$MAIN_ACTIVITY" || ! grep -q 'R.drawable.ic_status_not_ready' "$MAIN_ACTIVITY"; then
+    echo 'The brand bar must use green and red vector readiness dots.' >&2
+    exit 1
+fi
+if ! grep -q 'javascriptToggle = smallButton' "$MAIN_ACTIVITY" || ! grep -q 'Tap JS OFF beside Inspect' "$MAIN_ACTIVITY"; then
+    echo 'The JavaScript toggle must remain beside Inspect with clear guidance.' >&2
+    exit 1
+fi
 if ! grep -q 'BridgeCredentialStore.saveCloudflareCredentials(this, account, token)' "$SIGNAL_SETTINGS"; then
     echo 'Successful Cloudflare access verification must persist the account and token securely.' >&2
     exit 1

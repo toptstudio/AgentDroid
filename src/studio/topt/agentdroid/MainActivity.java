@@ -39,6 +39,7 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -89,10 +90,11 @@ public final class MainActivity extends Activity {
     private ImageButton browserForwardButton;
     private EditText addressInput;
     private EditText taskInput;
-    private TextView pageStatus;
     private Button javascriptToggle;
+    private ImageView readinessDot;
+    private boolean browserReady;
+    private boolean executorReady = true;
     private String javascriptAllowedOrigin = "";
-    private TextView agentStatus;
     private TextView agentOutput;
     private ProgressBar pageProgress;
     private Button runButton;
@@ -116,6 +118,7 @@ public final class MainActivity extends Activity {
         configureSystemBars();
         buildInterface();
         configureBrowser();
+        updateReadinessIndicator("Browser starting");
         if (savedInstanceState != null) {
             String restored = savedInstanceState.getString("current_url");
             if (AgentActionExecutor.safeWebUrl(restored) != null) currentUrl = restored;
@@ -140,7 +143,18 @@ public final class MainActivity extends Activity {
         brand.setTextColor(Color.WHITE);
         brand.setTextSize(16);
         brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        brandBar.addView(brand, new LinearLayout.LayoutParams(0, dp(34), 1f));
+        brandBar.addView(brand, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+
+        readinessDot = new ImageView(this);
+        readinessDot.setImageResource(R.drawable.ic_status_not_ready);
+        readinessDot.setContentDescription("Not ready");
+        LinearLayout.LayoutParams readinessParams = new LinearLayout.LayoutParams(dp(11), dp(11));
+        readinessParams.leftMargin = dp(8);
+        brandBar.addView(readinessDot, readinessParams);
+
+        View brandSpacer = new View(this);
+        brandBar.addView(brandSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
         Button signal = smallButton("Signal", false);
         signal.setOnClickListener(v -> {
             try {
@@ -256,24 +270,6 @@ public final class MainActivity extends Activity {
         pageProgress.setBackgroundColor(colorBorder());
         pane.addView(pageProgress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
 
-        LinearLayout statusBar = new LinearLayout(this);
-        statusBar.setOrientation(LinearLayout.HORIZONTAL);
-        statusBar.setGravity(Gravity.CENTER_VERTICAL);
-        statusBar.setBackgroundColor(colorSurface());
-        pageStatus = new TextView(this);
-        pageStatus.setText("Starting browser…");
-        pageStatus.setTextSize(10);
-        pageStatus.setTextColor(colorTextSecondary());
-        pageStatus.setSingleLine(true);
-        pageStatus.setPadding(dp(12), dp(4), dp(4), dp(4));
-        statusBar.addView(pageStatus, new LinearLayout.LayoutParams(0, dp(32), 1f));
-        javascriptToggle = smallButton("JS OFF", false);
-        javascriptToggle.setOnClickListener(v -> togglePageJavaScript());
-        LinearLayout.LayoutParams jsParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30));
-        jsParams.rightMargin = dp(6);
-        statusBar.addView(javascriptToggle, jsParams);
-        pane.addView(statusBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
-
         browser = new WebView(this);
         browser.setBackgroundColor(colorSurface());
         browser.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -297,18 +293,21 @@ public final class MainActivity extends Activity {
         title.setTextColor(colorTextPrimary());
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, dp(30), 1f));
+        javascriptToggle = smallButton("JS OFF", false);
+        javascriptToggle.setOnClickListener(v -> togglePageJavaScript());
+        javascriptToggle.setContentDescription("JavaScript is off for this website. Tap to review permission and enable for this HTTPS site.");
+        LinearLayout.LayoutParams jsParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
+        jsParams.leftMargin = dp(6);
+        header.addView(javascriptToggle, jsParams);
+
         Button inspect = smallButton("Inspect", true);
         inspect.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { inspectCurrentPage(true); } });
-        header.addView(inspect, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+        LinearLayout.LayoutParams inspectParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
+        inspectParams.leftMargin = dp(6);
+        header.addView(inspect, inspectParams);
         pane.addView(header, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
-
-        agentStatus = new TextView(this);
-        agentStatus.setText("LOCAL EXECUTOR  ·  READY");
-        agentStatus.setTextSize(9);
-        agentStatus.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        agentStatus.setTextColor(colorAccent());
-        agentStatus.setPadding(dp(2), dp(2), dp(2), dp(5));
-        pane.addView(agentStatus, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(22)));
 
         ScrollView outputScroll = new ScrollView(this);
         outputScroll.setFillViewport(true);
@@ -320,7 +319,10 @@ public final class MainActivity extends Activity {
         agentOutput.setPadding(dp(10), dp(9), dp(10), dp(9));
         agentOutput.setTextIsSelectable(true);
         outputScroll.addView(agentOutput, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        pane.addView(outputScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout.LayoutParams outputParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        outputParams.bottomMargin = dp(12);
+        pane.addView(outputScroll, outputParams);
 
         taskInput = new EditText(this);
         taskInput.setTextSize(13);
@@ -332,7 +334,10 @@ public final class MainActivity extends Activity {
         taskInput.setGravity(Gravity.TOP | Gravity.START);
         taskInput.setPadding(dp(10), dp(8), dp(10), dp(8));
         taskInput.setBackground(cardBackground(colorField(), 10));
-        pane.addView(taskInput, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(70)));
+        LinearLayout.LayoutParams taskInputParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(70));
+        taskInputParams.bottomMargin = dp(12);
+        pane.addView(taskInput, taskInputParams);
 
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
@@ -355,7 +360,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams crawlParams = new LinearLayout.LayoutParams(0, dp(40), 0.62f);
         crawlParams.leftMargin = dp(6);
         actions.addView(crawl, crawlParams);
-        pane.addView(actions, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        pane.addView(actions, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
         return pane;
     }
 
@@ -397,7 +402,7 @@ public final class MainActivity extends Activity {
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 currentUrl = url;
                 disableJavaScriptForDifferentOrigin(url);
-                pageStatus.setText("Loading  ·  " + shortUrl(url));
+                setBrowserReady(false, "Browser loading");
                 pageProgress.setVisibility(View.VISIBLE);
                 pageProgress.setProgress(8);
                 updateBrowserNavigationButtons();
@@ -410,24 +415,15 @@ public final class MainActivity extends Activity {
                 if (!addressInput.hasFocus()) addressInput.setText(url);
                 pageProgress.setProgress(100);
                 pageProgress.setVisibility(View.INVISIBLE);
-                if (!isJavaScriptEnabledForCurrentPage()) {
-                    pageStatus.setText("Ready · JavaScript off");
-                    return;
-                }
-                pageStatus.setText("Ready  ·  " + shortUrl(url));
-                PageInspector.inspect(browser, new PageInspector.Callback() {
-                    @Override public void onResult(JSONObject page) {
-                        pageStatus.setText(page.optString("title", "Page ready") + "  ·  " + shortUrl(page.optString("url", currentUrl)));
-                    }
-                    @Override public void onError(String message) { }
-                });
+                setBrowserReady(true, "Website loaded");
+                if (!isJavaScriptEnabledForCurrentPage()) return;
             }
 
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request == null || request.isForMainFrame()) {
                     String message = error == null ? "Page load failed" : error.getDescription().toString();
                     diagnosticLog.add("error", message);
-                    pageStatus.setText("Load error  ·  " + message);
+                    setBrowserReady(false, "Website failed to load");
                 }
             }
 
@@ -454,7 +450,7 @@ public final class MainActivity extends Activity {
                 Uri unsafeUrl = request == null ? null : request.getUrl();
                 String host = unsafeUrl == null ? "unknown site" : String.valueOf(unsafeUrl.getHost());
                 diagnosticLog.add("security", "Safe Browsing blocked " + host + " (threat type " + threatType + ").");
-                if (pageStatus != null) pageStatus.setText("Unsafe site blocked  ·  " + host);
+                setBrowserReady(false, "Unsafe website blocked");
                 if (response != null) response.backToSafety(true);
             }
         });
@@ -494,7 +490,7 @@ public final class MainActivity extends Activity {
         if (!(failedView.getParent() instanceof ViewGroup)) {
             browser = null;
             javascriptAllowedOrigin = "";
-            if (pageStatus != null) pageStatus.setText("Browser stopped  ·  reopen the app to continue");
+            setBrowserReady(false, "Browser stopped");
             try { failedView.destroy(); } catch (RuntimeException ignored) { }
             return;
         }
@@ -525,10 +521,10 @@ public final class MainActivity extends Activity {
         rendererRecoveryCount++;
         String restoreUrl = AgentActionExecutor.safeWebUrl(currentUrl);
         if (rendererRecoveryCount <= 2 && restoreUrl != null) {
-            if (pageStatus != null) pageStatus.setText("Browser recovered  ·  reloading current page");
+            setBrowserReady(false, "Browser recovering");
             navigate(restoreUrl);
         } else {
-            if (pageStatus != null) pageStatus.setText("Browser paused after repeated renderer failures.");
+            setBrowserReady(false, "Browser paused after repeated renderer failures");
             appendOutput("The browser renderer has stopped repeatedly. Automatic reload is paused to avoid a crash loop. Review the site, then press Go to retry manually.");
         }
     }
@@ -844,7 +840,7 @@ public final class MainActivity extends Activity {
     private void finishAgent(String message) {
         agentRunning = false;
         runButton.setText("Run task");
-        setStatus("LOCAL EXECUTOR  ·  READY");
+        setStatus("Agent ready");
         appendOutput("RESULT  ·  " + message);
     }
 
@@ -1285,7 +1281,26 @@ public final class MainActivity extends Activity {
     }
 
     private void setStatus(String status) {
-        if (agentStatus != null) agentStatus.setText(status);
+        String normalized = status == null ? "" : status.toUpperCase(Locale.ROOT);
+        executorReady = !(normalized.contains("ERROR")
+                || normalized.contains("RETRYING")
+                || normalized.contains("NOT READY"));
+        updateReadinessIndicator(status);
+    }
+
+    private void setBrowserReady(boolean ready, String description) {
+        browserReady = ready;
+        updateReadinessIndicator(description);
+    }
+
+    private void updateReadinessIndicator(String description) {
+        if (readinessDot == null) return;
+        boolean ready = browserReady && executorReady;
+        readinessDot.setImageResource(ready
+                ? R.drawable.ic_status_ready : R.drawable.ic_status_not_ready);
+        readinessDot.setContentDescription((ready ? "Ready" : "Not ready")
+                + (description == null || description.trim().isEmpty()
+                ? "" : ": " + description));
     }
 
     private int countEventType(String type) {
@@ -1429,7 +1444,7 @@ public final class MainActivity extends Activity {
             javascriptAllowedOrigin = "";
             applyPageJavaScriptPolicy();
             if (browser != null) browser.reload();
-            pageStatus.setText("JavaScript disabled for this site.");
+            updateJavaScriptToggle(false);
             return;
         }
         final String origin = httpsOrigin(currentUrl);
@@ -1457,7 +1472,15 @@ public final class MainActivity extends Activity {
             settings.setJavaScriptEnabled(enabled);
             settings.setDomStorageEnabled(enabled);
         }
-        if (javascriptToggle != null) javascriptToggle.setText(enabled ? "JS ON" : "JS OFF");
+        updateJavaScriptToggle(enabled);
+    }
+
+    private void updateJavaScriptToggle(boolean enabled) {
+        if (javascriptToggle == null) return;
+        javascriptToggle.setText(enabled ? "JS ON" : "JS OFF");
+        javascriptToggle.setContentDescription(enabled
+                ? "JavaScript is on for this HTTPS website. Tap to turn it off."
+                : "JavaScript is off for this website. Tap to review permission and enable for this HTTPS site.");
     }
 
     private void disableJavaScriptForDifferentOrigin(String targetUrl) {
@@ -1475,7 +1498,7 @@ public final class MainActivity extends Activity {
 
     private boolean requirePageJavaScript(String operation) {
         if (isJavaScriptEnabledForCurrentPage()) return true;
-        String message = operation + " requires JavaScript to be explicitly enabled for the current HTTPS site. Tap JS OFF beside the page status, review the warning and enable it for this site.";
+        String message = operation + " requires JavaScript to be explicitly enabled for the current HTTPS site. Tap JS OFF beside Inspect, review the warning and enable it for this site.";
         appendOutput(message);
         Toast.makeText(this, "Enable JavaScript for this HTTPS site before page inspection.", Toast.LENGTH_LONG).show();
         if (agentRunning) finishAgent(message);
