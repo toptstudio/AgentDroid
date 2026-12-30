@@ -2,8 +2,8 @@
 
 **Android application:** AgentDroid  
 **Application ID:** `studio.topt.agentdroid`  
-**APK filename:** `AgentDroid-0.3.3.apk`  
-**Version:** `0.3.3` (version code `6`)  
+**APK filename:** `AgentDroid-0.3.5.apk`  
+**Version:** `0.3.5` (version code `8`)  
 **Language:** Java
 
 AgentDroid is an Android browser with a separate AI-agent workspace. It combines local page inspection, browser diagnostics and guarded browser actions with an optional OpenAI-compatible model endpoint. The Android app validates each supported action before executing it; a model response is a proposal, not privileged code.
@@ -47,6 +47,7 @@ AgentDroid/
 - System, light and dark appearance modes, with system-bar insets applied to avoid status icons, display cutouts and bottom navigation overlap.
 - Local page audit for missing image descriptions, broken images, unlabeled controls, empty buttons/links and potential horizontal overflow.
 - Browser diagnostics for JavaScript console errors, main-frame navigation errors, HTTP errors and TLS certificate failures.
+- WebView renderer crash recovery with bounded automatic reloads, renewed per-origin JavaScript consent and explicit Safe Browsing back-to-safety handling.
 - Local agent actions for navigation, back/forward, reload, scrolling, text search and page auditing.
 - Direct OpenAI connections use the Responses API with built-in web search and a strict `browser_action` function tool. Other compatible providers continue to use Chat Completions.
 - Default OpenAI model: `gpt-6.3-astra`; custom model names remain configurable.
@@ -80,7 +81,7 @@ bash build.sh
 The build creates:
 
 ```text
-release/output/AgentDroid-0.3.3.apk
+release/output/AgentDroid-0.3.5.apk
 release/output/build-info.txt
 release/output/SIGNATURE-VERIFICATION.txt
 release/output/SHA256SUMS.txt

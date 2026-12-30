@@ -31,19 +31,23 @@ public final class PageInspector {
     private PageInspector() { }
 
     public static void inspect(WebView webView, final Callback callback) {
-        if (webView == null) {
-            callback.onError("Browser is not ready.");
+        if (webView == null || callback == null) {
+            if (callback != null) callback.onError("Browser is not ready.");
             return;
         }
-        webView.evaluateJavascript(INSPECT_SCRIPT, new ValueCallback<String>() {
-            @Override public void onReceiveValue(String value) {
-                try {
-                    callback.onResult(parseJsonResult(value));
-                } catch (Exception e) {
-                    callback.onError("Could not read the page snapshot: " + e.getMessage());
+        try {
+            webView.evaluateJavascript(INSPECT_SCRIPT, new ValueCallback<String>() {
+                @Override public void onReceiveValue(String value) {
+                    try {
+                        callback.onResult(parseJsonResult(value));
+                    } catch (Exception e) {
+                        callback.onError("Could not read the page snapshot: " + e.getMessage());
+                    }
                 }
-            }
-        });
+            });
+        } catch (RuntimeException error) {
+            callback.onError("Browser renderer stopped during page inspection.");
+        }
     }
 
     public static void crawlSameOrigin(final WebView webView, final CrawlCallback callback) {
@@ -51,53 +55,63 @@ public final class PageInspector {
             if (callback != null) callback.onError("Browser is not ready.");
             return;
         }
-        webView.evaluateJavascript(CRAWL_SCRIPT, new ValueCallback<String>() {
-            @Override public void onReceiveValue(String value) {
-                new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-                    @Override public void run() {
-                        pollCrawl(webView, callback, 0);
-                    }
-                }, CRAWL_POLL_INTERVAL_MS);
-            }
-        });
+        try {
+            webView.evaluateJavascript(CRAWL_SCRIPT, new ValueCallback<String>() {
+                @Override public void onReceiveValue(String value) {
+                    new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                        @Override public void run() {
+                            pollCrawl(webView, callback, 0);
+                        }
+                    }, CRAWL_POLL_INTERVAL_MS);
+                }
+            });
+        } catch (RuntimeException error) {
+            callback.onError("Browser renderer stopped before the crawl could start.");
+        }
     }
 
     public static void cancelCrawl(WebView webView) {
         if (webView != null) {
-            webView.evaluateJavascript("if(window.__agentdroidCrawlState){window.__agentdroidCrawlState.cancelled=true;}", null);
+            try {
+                webView.evaluateJavascript("if(window.__agentdroidCrawlState){window.__agentdroidCrawlState.cancelled=true;}", null);
+            } catch (RuntimeException ignored) { }
         }
     }
 
     private static void pollCrawl(final WebView webView, final CrawlCallback callback, final int attempt) {
-        if (webView == null) {
-            callback.onError("Browser was closed during the crawl.");
+        if (webView == null || !webView.isAttachedToWindow()) {
+            callback.onError("Browser renderer stopped or the browser was closed during the crawl.");
             return;
         }
         if (attempt >= CRAWL_MAX_POLLS) {
             callback.onError("The same-site crawl timed out. Try a smaller or faster site.");
             return;
         }
-        webView.evaluateJavascript("JSON.stringify(window.__agentdroidCrawlState || {})", new ValueCallback<String>() {
-            @Override public void onReceiveValue(String value) {
-                try {
-                    JSONObject state = parseJsonResult(value);
-                    if (state.optBoolean("done")) {
-                        JSONObject result = state.optJSONObject("result");
-                        if (result == null) throw new IllegalStateException("The crawler returned no result.");
-                        callback.onResult(result);
+        try {
+            webView.evaluateJavascript("JSON.stringify(window.__agentdroidCrawlState || {})", new ValueCallback<String>() {
+                @Override public void onReceiveValue(String value) {
+                    try {
+                        JSONObject state = parseJsonResult(value);
+                        if (state.optBoolean("done")) {
+                            JSONObject result = state.optJSONObject("result");
+                            if (result == null) throw new IllegalStateException("The crawler returned no result.");
+                            callback.onResult(result);
+                            return;
+                        }
+                    } catch (Exception e) {
+                        callback.onError("Could not read crawl results: " + e.getMessage());
                         return;
                     }
-                } catch (Exception e) {
-                    callback.onError("Could not read crawl results: " + e.getMessage());
-                    return;
+                    new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                        @Override public void run() {
+                            pollCrawl(webView, callback, attempt + 1);
+                        }
+                    }, CRAWL_POLL_INTERVAL_MS);
                 }
-                new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-                    @Override public void run() {
-                        pollCrawl(webView, callback, attempt + 1);
-                    }
-                }, CRAWL_POLL_INTERVAL_MS);
-            }
-        });
+            });
+        } catch (RuntimeException error) {
+            callback.onError("Browser renderer stopped during the crawl.");
+        }
     }
 
     private static JSONObject parseJsonResult(String value) throws Exception {

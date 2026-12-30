@@ -29,11 +29,11 @@ Android task coordinator
 
 ## Components
 
-- `MainActivity`: browser/agent interface, WebView lifecycle, settings and task orchestration.
+- `MainActivity`: browser/agent interface, WebView lifecycle (including renderer recovery and Safe Browsing handling), settings and task orchestration.
 - `PageInspector`: live DOM snapshot, sanitized HTML, headings, links, buttons, images, form labels, layout/CSS hints and heuristic page audit.
 - `DiagnosticLog`: bounded in-memory browser diagnostic events.
 - `AgentActionExecutor`: local validation and execution for navigation, history, scrolling, click, type and text search.
-- `CloudModelClient`: optional OpenAI-compatible chat-completions request with timeouts, bounded response body and HTTPS enforcement for remote endpoints.
+- `CloudModelClient`: optional OpenAI Responses API with bounded web-search tool calls and output, explicit incomplete/refusal handling, plus Chat Completions compatibility, timeouts, bounded response bodies and HTTPS enforcement for remote endpoints.
 - `SecretStore`: API-key storage using an Android Keystore key and AES-GCM authenticated encryption.
 - `DeviceProfile`: reports the handset manufacturer/model, Android release/API level and AgentDroid app version; it excludes hardware-unique identifiers.
 
@@ -41,7 +41,7 @@ Android task coordinator
 
 Supported model actions are `navigate`, `back`, `forward`, `reload`, `scroll_down`, `scroll_up`, `click`, `type`, `find_text`, `inspect`, `done` and `ask_user`.
 
-The local executor validates URL schemes, selector and text sizes, input type, visibility, disabled state and common consequential form/button wording. Password/file-like fields and obvious high-impact actions are blocked. This is a conservative first policy layer, not a complete semantic classifier; it must not be treated as a guarantee that every website action is harmless.
+The local executor validates URL schemes, selector and text sizes, input type, visibility, disabled state and common consequential form/button wording. Password, file, hidden, authentication, payment and one-time-code-like fields are blocked; actions such as approval, authorization, account changes, payment, deletion and publication are reserved for the owner. This is a conservative first policy layer, not a complete semantic classifier; it must not be treated as a guarantee that every website action is harmless.
 
 ## Browser inspection limits
 
@@ -57,6 +57,7 @@ The inspector can see only content available in the live page DOM and stylesheet
 - Provider credentials are encrypted with Android Keystore AES-GCM.
 - Remote model endpoints must use HTTPS; plain HTTP is restricted to a loopback endpoint with no API key.
 - TLS certificate failures are cancelled, not bypassed.
+- Safe Browsing hits navigate back to safety; a terminated WebView renderer is removed and recreated with bounded reload attempts.
 - WebView local file/content access is disabled and mixed content is blocked.
 - Native JavaScript bridges and WebView debugging are disabled.
 - The initial executor refuses credentials and common consequential actions.

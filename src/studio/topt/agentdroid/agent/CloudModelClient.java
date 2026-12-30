@@ -21,7 +21,7 @@ public final class CloudModelClient {
     }
 
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
-    private static final int MAX_RESPONSE_CHARS = 2000000;
+    private static final int MAX_RESPONSE_CHARS = 512000;
 
     private CloudModelClient() { }
 
@@ -137,6 +137,8 @@ public final class CloudModelClient {
         payload.put("tools", tools);
         payload.put("tool_choice", "auto");
         payload.put("parallel_tool_calls", false);
+        payload.put("max_tool_calls", 2);
+        payload.put("max_output_tokens", 2400);
         return payload;
     }
 
@@ -148,12 +150,15 @@ public final class CloudModelClient {
         }
 
         JSONObject properties = new JSONObject();
-        properties.put("action", new JSONObject().put("type", "string").put("enum", actions));
-        properties.put("message", nullableSchema("string"));
-        properties.put("url", nullableSchema("string"));
-        properties.put("selector", nullableSchema("string"));
-        properties.put("text", nullableSchema("string"));
-        properties.put("amount", nullableSchema("integer"));
+        properties.put("action", new JSONObject()
+                .put("type", "string")
+                .put("enum", actions)
+                .put("description", "Choose exactly one supported browser action. Prefer read-only inspection; use ask_user for approvals, consequential decisions or missing user input."));
+        properties.put("message", nullableSchema("string", "Brief user-facing progress, completion or clarification message. Do not claim an action succeeded unless Android confirms it."));
+        properties.put("url", nullableSchema("string", "HTTP or HTTPS destination for navigate. Never include credentials, tokens or private network addresses."));
+        properties.put("selector", nullableSchema("string", "CSS selector for a visible element actually present in the latest page snapshot. Do not invent selectors or target hidden controls."));
+        properties.put("text", nullableSchema("string", "Text for find_text or type. Never provide passwords, payment data, one-time codes, API keys or other credentials."));
+        properties.put("amount", nullableSchema("integer", "Scroll distance in CSS pixels for scroll_up or scroll_down; Android clamps the value to a safe range."));
 
         JSONArray required = new JSONArray();
         required.put("action").put("message").put("url").put("selector").put("text").put("amount");
@@ -173,10 +178,10 @@ public final class CloudModelClient {
         return tool;
     }
 
-    private static JSONObject nullableSchema(String type) throws Exception {
+    private static JSONObject nullableSchema(String type, String description) throws Exception {
         JSONArray types = new JSONArray();
         types.put(type).put("null");
-        return new JSONObject().put("type", types);
+        return new JSONObject().put("type", types).put("description", description);
     }
 
     private static String extractChatCompletionsOutput(JSONObject root) throws Exception {
@@ -190,6 +195,18 @@ public final class CloudModelClient {
     }
 
     private static String extractResponsesOutput(JSONObject root) throws Exception {
+        String status = root.optString("status", "completed");
+        if ("incomplete".equals(status)) {
+            JSONObject details = root.optJSONObject("incomplete_details");
+            String reason = details == null ? "unknown reason" : details.optString("reason", "unknown reason");
+            throw new IllegalStateException("The model response was incomplete (" + reason + "). Reduce the task scope and retry.");
+        }
+        if ("failed".equals(status)) {
+            JSONObject error = root.optJSONObject("error");
+            String message = error == null ? "The Responses API request failed." : error.optString("message", "The Responses API request failed.");
+            throw new IllegalStateException(message);
+        }
+
         JSONArray output = root.optJSONArray("output");
         if (output == null) throw new IllegalStateException("The Responses API returned no output items.");
 
@@ -217,7 +234,11 @@ public final class CloudModelClient {
             if (parts == null) continue;
             for (int p = 0; p < parts.length(); p++) {
                 JSONObject part = parts.optJSONObject(p);
-                if (part == null || !"output_text".equals(part.optString("type"))) continue;
+                if (part == null) continue;
+                if ("refusal".equals(part.optString("type"))) {
+                    throw new IllegalStateException("The model declined this request: " + part.optString("refusal", "request refused"));
+                }
+                if (!"output_text".equals(part.optString("type"))) continue;
                 String partText = part.optString("text", "");
                 if (!partText.isEmpty() && text.indexOf(partText) < 0) {
                     if (text.length() > 0) text.append("\n");
