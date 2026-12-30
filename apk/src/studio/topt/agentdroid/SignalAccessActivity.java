@@ -55,7 +55,9 @@ public final class SignalAccessActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(18), dp(16), dp(18), dp(28));
+        int widthDp = getResources().getConfiguration().screenWidthDp;
+        int sidePadding = widthDp >= 840 ? 96 : (widthDp >= 600 ? 42 : (widthDp >= 400 ? 24 : 16));
+        root.setPadding(dp(sidePadding), dp(20), dp(sidePadding), dp(34));
 
         addHeader(root);
         LinearLayout intro = card(root);
@@ -136,12 +138,13 @@ public final class SignalAccessActivity extends Activity {
         TextView eyebrow = text("PRIVATE CONNECTIVITY");
         eyebrow.setTextColor(colorAccent());
         eyebrow.setTextSize(10);
+        eyebrow.setLetterSpacing(0.08f);
         eyebrow.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         titleBlock.addView(eyebrow);
 
         TextView title = text("Connection history");
         title.setTextColor(colorTextPrimary());
-        title.setTextSize(20);
+        title.setTextSize(22);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         titleBlock.addView(title);
     }
@@ -149,8 +152,8 @@ public final class SignalAccessActivity extends Activity {
     private LinearLayout card(LinearLayout parent) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(14), dp(13), dp(14), dp(13));
-        card.setBackground(roundRect(colorSurface(), 15, colorBorder()));
+        card.setPadding(dp(18), dp(16), dp(18), dp(16));
+        card.setBackground(roundRect(colorSurface(), 18, colorBorder()));
         LinearLayout.LayoutParams params = matchWrap();
         params.topMargin = dp(12);
         parent.addView(card, params);
@@ -165,7 +168,7 @@ public final class SignalAccessActivity extends Activity {
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         button.setTextColor(Color.WHITE);
         button.setGravity(Gravity.CENTER);
-        button.setMinHeight(dp(48));
+        button.setMinHeight(dp(50));
         button.setPadding(dp(12), 0, dp(12), 0);
         button.setBackground(roundRect(colorAccent(), 12, colorAccent()));
         return button;
@@ -270,8 +273,8 @@ public final class SignalAccessActivity extends Activity {
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(15), dp(13), dp(15), dp(13));
-        card.setBackground(roundRect(colorSurface(), 15, colorBorder()));
+        card.setPadding(dp(18), dp(16), dp(18), dp(16));
+        card.setBackground(roundRect(colorSurface(), 17, colorBorder()));
         LinearLayout.LayoutParams cardParams = matchWrap();
         cardParams.topMargin = dp(10);
         list.addView(card, cardParams);
@@ -304,7 +307,7 @@ public final class SignalAccessActivity extends Activity {
                 ? DateFormat.getDateTimeInstance().format(new Date(timestamp)) : "Time unavailable")
                 + "\n" + agent);
         details.setTextColor(colorTextSecondary());
-        details.setTextSize(12);
+        details.setTextSize(13);
         details.setLineSpacing(dp(2), 1f);
         LinearLayout.LayoutParams detailsParams = matchWrap();
         detailsParams.topMargin = dp(8);
