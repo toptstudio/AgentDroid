@@ -58,6 +58,7 @@ fi
 if ! grep -q 'awaitCustomDomainHealth(baseUrl, listener)' "$CLOUDFLARE_PROVISIONER" \
         || ! grep -Fq '"/accounts/" + account + "/workers/domains?hostname="' "$CLOUDFLARE_PROVISIONER" \
         || ! grep -Fq 'current instanceof java.net.UnknownHostException' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq 'safeApiOperation(method, path)' "$CLOUDFLARE_PROVISIONER" \
         || ! grep -q '300L' "$CLOUDFLARE_PROVISIONER"; then
     echo 'Custom-domain hosting must reuse existing Worker attachments and wait for DNS/HTTPS propagation.' >&2
     exit 1

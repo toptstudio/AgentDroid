@@ -10,9 +10,9 @@ AgentDroid supports two deployment paths. **The recommended path is automatic se
 
 You need a Cloudflare account, its 32-character Account ID, an **active root website zone** already listed in Cloudflare Websites (for example, `toptstudio.xyz`), a Worker subdomain inside that zone (for example, `agent.toptstudio.xyz`), and a scoped Cloudflare API Token. You do not need to create the subdomain DNS record manually; Cloudflare creates it when the Worker custom domain is attached. Create the token for the target account/zone with:
 
-- **Account — D1: Write**
-- **Account — Workers Scripts: Write**
-- **Zone — Zone Read**
+- **Account — D1 Edit** (the API reference also calls this D1 Write)
+- **Account — Workers Scripts Edit** (the API reference also calls this Workers Scripts Write)
+- **Zone — Zone Read**, scoped to the root website zone
 
 Do not use a Global API Key. Browser Run - Edit is not required because the Worker uses the Browser Run binding. Cloudflare's current API accepts Bearer tokens for both D1 database operations and Worker script upload. See [D1 database creation](https://developers.cloudflare.com/api/d1/methods/create/) and [Worker upload permissions](https://developers.cloudflare.com/api/workers/legacy/scripts/methods/update/).
 
@@ -44,11 +44,12 @@ Cloudflare may apply account-plan usage limits or charges. Keep AgentDroid open 
 
 After saving a Cloudflare token on the phone, open **Signal settings → AI Website Access → Enable AI crawling access**. Enter the exact root domain shown in the Cloudflare Websites list and review the confirmation before applying the change.
 
-For this optional feature, add these Zone permissions to the same scoped API token, limited to the target zone:
+For this optional feature, add these Zone permissions to the same scoped API token, limited to the root website zone:
 
-- **Zone Read**
 - **Bot Management Read**
-- **Bot Management Write**
+- **Bot Management Edit** (the API reference also calls this Bot Management Write)
+
+For example, when the Worker is hosted at `agent.toptstudio.xyz`, enter `toptstudio.xyz` for AI Website Access. The Worker hostname is a subdomain; the AI preference is applied to the root zone.
 
 The app finds the zone, reads its current Bot Management configuration, updates the AI assistant/agent and AI search policies to the allow state, permits the supported Personal Agents, enables Cloudflare Bot Preference Sync, and verifies the result. It also disables Cloudflare's AI crawler link-maze protection for that zone. Bot Preference Sync serves the zone's existing AI Search, AI User and AI Training choices through Cloudflare-managed robots.txt; the current AI model-training choice itself remains unchanged. Existing Bot Management settings are read first and preserved where writable.
 

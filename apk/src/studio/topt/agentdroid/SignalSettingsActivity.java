@@ -860,16 +860,16 @@ public final class SignalSettingsActivity extends Activity {
 
     private void showCloudflareTokenGuide() {
         String guide = "Create a scoped Cloudflare API Token (not a Global API Key) for the account that will host AgentDroid. Select only the account and zones that AgentDroid should manage.\n\n"
-                + "REQUIRED FOR AUTOMATIC CUSTOM-DOMAIN HOSTING\n"
-                + "• Account: D1: Write\n"
-                + "• Account: Workers Scripts: Write\n"
+                + "REQUIRED FOR AUTOMATIC CUSTOM-DOMAIN HOSTING (ACCOUNT TOKEN)\n"
+                + "• Account: D1 Edit (API reference name: D1 Write)\n"
+                + "• Account: Workers Scripts Edit (API reference name: Workers Scripts Write)\n"
                 + "• Zone: Zone Read\n\n"
                 + "OPTIONAL — REQUIRED ONLY FOR THE AI WEBSITE ACCESS BUTTON\n"
                 + "• Zone: Bot Management Read\n"
-                + "• Zone: Bot Management Write\n\n"
-                + "Custom-domain hosting uses Zone Read to find the active website zone and Workers Scripts: Write to attach the hostname to the Worker. Cloudflare provisions DNS and the HTTPS certificate. AgentDroid leaves workers.dev untouched. The AI access button additionally uses Bot Management permissions to update AI crawler preferences for a selected website zone. It preserves AI model-training preferences and unrelated security settings.\n\n"
+                + "• Zone: Bot Management Edit (API reference name: Bot Management Write)\n\n"
+                + "Select the Cloudflare account that owns AgentDroid's D1 database and Worker. Zone Read must include the root website zone, toptstudio.xyz. The AI access permissions must also include that root zone. The custom-hosting flow needs no DNS Write or Workers Routes Write permission: Cloudflare provisions the custom-domain DNS record and HTTPS certificate. AgentDroid leaves workers.dev untouched.\n\n"
                 + "Browser Run - Edit is not required. AgentDroid uploads a Worker with the BROWSER binding, and that Worker uses the binding at runtime instead of calling the Browser Run REST API directly.\n\n"
-                + "Copy the 32-character Account ID from the Cloudflare account overview. Enter your custom hostname, the Account ID and the complete token, then tap Verify Cloudflare access. Verification checks that hostname's active zone; the AI access button separately checks its Bot Management permissions when used.\n\n"
+                + "Copy the 32-character Account ID from the Cloudflare account overview. For hosting enter agent.toptstudio.xyz. For AI Website Access enter the ROOT zone toptstudio.xyz (not agent.toptstudio.xyz); the AI setting applies to the Cloudflare website zone, not the Worker subdomain. Enter the Account ID and complete token, then tap Verify Cloudflare access. If Cloudflare returns HTTP 403, AgentDroid displays the exact API operation that was denied.\\n\\n"
                 + "The token is sent directly to api.cloudflare.com over HTTPS. After successful verification, the Account ID and token are encrypted on this phone using Android Keystore-backed AES-GCM; they are not stored as plaintext preferences and are never uploaded to your Worker. Revoke the token in Cloudflare whenever you want to invalidate the app's access.";
 
         new AlertDialog.Builder(this)
@@ -911,7 +911,7 @@ public final class SignalSettingsActivity extends Activity {
         domainInput.setSingleLine(true);
         new AlertDialog.Builder(this)
                 .setTitle("Choose a Cloudflare website")
-                .setMessage("Enter a root website domain that appears in your Cloudflare Websites list, such as example.com. You can also paste its HTTPS URL. AgentDroid workers.dev addresses cannot be configured here.")
+                .setMessage("Enter the ROOT domain shown in your Cloudflare Websites list. For AgentDroid on agent.toptstudio.xyz, enter toptstudio.xyz here — not agent.toptstudio.xyz. You can also paste the root domain's HTTPS URL. AgentDroid workers.dev addresses cannot be configured here.")
                 .setView(domainInput)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Continue", (dialog, which) -> {

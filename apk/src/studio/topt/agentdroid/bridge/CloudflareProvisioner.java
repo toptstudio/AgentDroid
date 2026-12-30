@@ -611,7 +611,7 @@ public final class CloudflareProvisioner {
             try (Response response = HTTP.newCall(request).execute()) {
                 JSONObject payload = readResponse(response);
                 if (!response.isSuccessful() || !payload.optBoolean("success")) {
-                    throw cloudflareError(response.code(), payload);
+                    throw cloudflareError(response.code(), payload, method, path);
                 }
             }
         } finally {
@@ -651,7 +651,7 @@ public final class CloudflareProvisioner {
         }
     }
 
-    private static CloudflareApiException cloudflareError(int status, JSONObject payload) {
+    private static CloudflareApiException cloudflareError(int status, JSONObject payload, String method, String path) {
         JSONArray errors = payload.optJSONArray("errors");
         int errorCode = -1;
         String cloudflareMessage = "";
@@ -667,7 +667,22 @@ public final class CloudflareProvisioner {
         if (status == 401) {
             message = "Cloudflare rejected the API token (HTTP 401). Use an active API Token, not a Global API Key. Paste the full token and check that it has not expired or been restricted to a different client IP.";
         } else if (status == 403) {
-            message = "Cloudflare authenticated the token but denied this operation (HTTP 403). For custom-domain hosting, check D1: Write, Workers Scripts: Write and Zone Read for the target website zone. For AI crawler settings, additionally grant Bot Management Read and Bot Management Write. Your Cloudflare user must also have access to the account.";
+            String operation = safeApiOperation(method, path);
+            if (path.contains("/bot_management")) {
+                message = "Cloudflare denied " + operation + " (HTTP 403). This AI Website Access action requires Zone: Bot Management Read for GET or Bot Management Edit/Write for PUT, scoped to the root website zone. It does not use the AgentDroid Worker hostname.";
+            } else if (path.contains("/workers/domains")) {
+                message = "Cloudflare denied " + operation + " (HTTP 403). The token needs Account: Workers Scripts Edit (called Workers Scripts Write in the API reference) for this account. Also confirm the token includes the account that owns the root zone.";
+            } else if (path.contains("/workers/scripts/")) {
+                message = "Cloudflare denied " + operation + " (HTTP 403). The token needs Account: Workers Scripts Edit (called Workers Scripts Write in the API reference) for this account.";
+            } else if (path.contains("/d1/database")) {
+                message = "Cloudflare denied " + operation + " (HTTP 403). The token needs Account: D1 Edit (called D1 Write in the API reference) for this account. D1 Read also permits listing databases, but creation and SQL migrations require D1 Edit/Write.";
+            } else if (path.startsWith("/zones")) {
+                message = "Cloudflare denied " + operation + " (HTTP 403). The token needs Zone: Zone Read, scoped to the active root zone (toptstudio.xyz), and the token must include the Cloudflare account that owns that zone.";
+            } else if (path.startsWith("/accounts/")) {
+                message = "Cloudflare denied " + operation + " (HTTP 403). Check Account: Workers Scripts Edit (API name: Workers Scripts Write), the selected Account ID, and that the token is scoped to this account.";
+            } else {
+                message = "Cloudflare denied " + operation + " (HTTP 403). Check the token's permission for this API operation and confirm its account/zone resource scope.";
+            }
         } else if (status == 404) {
             message = "Cloudflare could not find the requested account or resource (HTTP 404). Check the Account ID and confirm the resource exists.";
         } else {
@@ -680,6 +695,14 @@ public final class CloudflareProvisioner {
             message += " Cloudflare detail: " + detail;
         }
         return new CloudflareApiException(status, errorCode, message);
+    }
+
+    private static String safeApiOperation(String method, String path) {
+        String safePath = path == null ? "/" : path;
+        safePath = safePath.replaceAll("/accounts/[a-fA-F0-9]{32}", "/accounts/{account_id}");
+        safePath = safePath.replaceAll("/zones/[a-fA-F0-9]{32}", "/zones/{zone_id}");
+        return (method == null ? "API request" : method.toUpperCase(java.util.Locale.ROOT))
+                + " " + safePath;
     }
 
     private static final class CloudflareApiException extends Exception {
