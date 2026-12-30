@@ -33,6 +33,7 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import studio.topt.agentdroid.bridge.CloudflareProvisioner;
 import studio.topt.agentdroid.bridge.SignalBridgeClient;
 import studio.topt.agentdroid.security.BridgeCredentialStore;
 
@@ -47,6 +48,10 @@ public final class SignalSettingsActivity extends Activity {
     private Button pairButton;
     private Button testWorkerButton;
     private TextView workerStatus;
+    private EditText cloudflareAccountId;
+    private EditText cloudflareApiToken;
+    private Button deployCloudflareButton;
+    private TextView cloudflareDeployStatus;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -92,6 +97,43 @@ public final class SignalSettingsActivity extends Activity {
         transport.setTextSize(12);
         transport.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         deviceCard.addView(transport);
+
+        LinearLayout hostingCard = card(root);
+        hostingCard.addView(sectionHeading("AUTOMATIC CLOUD HOSTING"));
+        TextView hostingNote = text("Create your AgentDroid Signal Worker and D1 database directly in your own Cloudflare account. The app uploads its bundled backend, applies the database migrations and pairs this phone.");
+        hostingNote.setTextColor(secondary);
+        hostingCard.addView(hostingNote);
+
+        hostingCard.addView(label("Cloudflare Account ID"));
+        cloudflareAccountId = field("32-character Account ID", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        cloudflareAccountId.setSingleLine(true);
+        hostingCard.addView(cloudflareAccountId, matchWrap());
+
+        hostingCard.addView(label("Scoped Cloudflare API token"));
+        cloudflareApiToken = field("Paste token with the required permissions", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        cloudflareApiToken.setSingleLine(true);
+        hostingCard.addView(cloudflareApiToken, matchWrap());
+
+        deployCloudflareButton = button("Host AgentDroid on Cloudflare");
+        deployCloudflareButton.setTextSize(14);
+        LinearLayout.LayoutParams deployParams = matchWrap();
+        deployParams.topMargin = dp(10);
+        hostingCard.addView(deployCloudflareButton, deployParams);
+        deployCloudflareButton.setOnClickListener(v -> confirmCloudflareDeployment());
+
+        Button cloudflareHelp = button("Cloudflare token permissions");
+        cloudflareHelp.setTextColor(accent);
+        cloudflareHelp.setBackground(roundRect(0xffe7f4f2, 12, 0xffc6e4df));
+        cloudflareHelp.setTextSize(12);
+        LinearLayout.LayoutParams helpParams = matchWrap();
+        helpParams.topMargin = dp(6);
+        hostingCard.addView(cloudflareHelp, helpParams);
+        cloudflareHelp.setOnClickListener(v -> showCloudflareTokenGuide());
+
+        cloudflareDeployStatus = text("Not hosted yet. Your API token is used only for this deployment and is not saved by the app.");
+        cloudflareDeployStatus.setTextColor(secondary);
+        cloudflareDeployStatus.setTextSize(12);
+        hostingCard.addView(cloudflareDeployStatus);
 
         LinearLayout serverCard = card(root);
         serverCard.addView(sectionHeading("WORKER CONNECTION"));
@@ -296,6 +338,7 @@ public final class SignalSettingsActivity extends Activity {
     private void loadSavedValues() {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         baseUrl.setText(prefs.getString("signal_bridge_url", ""));
+        cloudflareAccountId.setText(prefs.getString("signal_cloudflare_account_id", ""));
         try {
             String saved = BridgeCredentialStore.readControlCode(this);
             if (saved.length() == 12) {
@@ -382,11 +425,7 @@ public final class SignalSettingsActivity extends Activity {
     }
 
     private void generateControlCode() {
-        SecureRandom random = new SecureRandom();
-        StringBuilder code = new StringBuilder(12);
-        code.append((char) ('1' + random.nextInt(9)));
-        while (code.length() < 12) code.append((char) ('0' + random.nextInt(10)));
-        controlCode.setText(code.toString());
+        controlCode.setText(createControlCode());
         status.setText("New 12-digit URL code generated. Pair to activate it.");
     }
 
@@ -552,6 +591,158 @@ public final class SignalSettingsActivity extends Activity {
                 .show();
     }
 
+    private void confirmCloudflareDeployment() {
+        String account = cloudflareAccountId.getText().toString().trim();
+        String token = cloudflareApiToken.getText().toString().trim();
+        if (!account.matches("(?i)[a-f0-9]{32}")) {
+            cloudflareAccountId.setError("Enter the 32-character Cloudflare Account ID.");
+            return;
+        }
+        if (token.length() < 20) {
+            cloudflareApiToken.setError("Paste a scoped Cloudflare API token.");
+            return;
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle("Create Cloudflare resources?")
+                .setMessage("AgentDroid will create or reuse a D1 database, apply its five migrations and upload a Signal Worker into your Cloudflare account. Cloudflare usage limits and charges depend on your account plan. The API token is not stored in AgentDroid.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Continue", (dialog, which) -> deployToCloudflare(account, token))
+                .show();
+    }
+
+    private void showCloudflareTokenGuide() {
+        String guide = "In your Cloudflare dashboard, create an API token scoped to the account you want to host AgentDroid in. Grant only these permissions:\n\n"
+                + "• D1: Write\n"
+                + "• Workers Scripts: Write\n"
+                + "• Browser Run: Edit\n\n"
+                + "Copy the Account ID from the Cloudflare account overview. Paste both values into this screen. AgentDroid sends the token directly to api.cloudflare.com over HTTPS, keeps it only in memory during deployment and clears the input afterwards. It does not upload the token to the AgentDroid Worker or save it in app preferences.\n\n"
+                + "The deployed Worker and database are created in your own Cloudflare account. Keep your API token private and revoke it in Cloudflare after deployment if you do not want AgentDroid to retain any access (the app does not retain it).";
+
+        new AlertDialog.Builder(this)
+                .setTitle("Cloudflare API access")
+                .setMessage(guide)
+                .setNeutralButton("Open API token page", (dialog, which) -> {
+                    try {
+                        startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("https://dash.cloudflare.com/profile/api-tokens")));
+                    } catch (RuntimeException error) {
+                        Toast.makeText(this, "Could not open the Cloudflare dashboard.", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setPositiveButton("Close", null)
+                .show();
+    }
+
+    private void deployToCloudflare(String account, String token) {
+        String code = controlCode.getText().toString().trim();
+        if (!isControlCode(code)) {
+            code = createControlCode();
+            controlCode.setText(code);
+        }
+        final String control = code;
+        final String apiToken = token;
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String workerName = prefs.getString("signal_cloudflare_worker_name", "");
+        if (workerName.isEmpty()) {
+            workerName = CloudflareProvisioner.newWorkerName();
+            prefs.edit().putString("signal_cloudflare_worker_name", workerName).apply();
+        }
+        final String chosenWorkerName = workerName;
+
+        prefs.edit().putString("signal_cloudflare_account_id", account).apply();
+        cloudflareApiToken.setText("");
+        deployCloudflareButton.setEnabled(false);
+        if (testWorkerButton != null) testWorkerButton.setEnabled(false);
+        if (pairButton != null) pairButton.setEnabled(false);
+        cloudflareDeployStatus.setText("Starting secure Cloudflare deployment…");
+        cloudflareDeployStatus.setTextColor(0xff617188);
+
+        executor.execute(() -> {
+            CloudflareProvisioner.Deployment deployment = null;
+            try {
+                deployment = CloudflareProvisioner.deploy(this, account, apiToken, chosenWorkerName,
+                        message -> runOnUiThread(() -> {
+                            if (cloudflareDeployStatus != null) cloudflareDeployStatus.setText(message);
+                        }));
+
+                final CloudflareProvisioner.Deployment deployed = deployment;
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putString("signal_bridge_url", deployed.baseUrl)
+                        .putString("signal_cloudflare_worker_name", deployed.workerName)
+                        .apply();
+                BridgeCredentialStore.saveControlCode(this, control);
+                runOnUiThread(() -> {
+                    baseUrl.setText(deployed.baseUrl);
+                    setupCode.setText(deployed.setupCode);
+                    accessUrl.setText(deployed.baseUrl + "/secret=" + control + "/");
+                    status.setText("Cloudflare Worker deployed. Pairing this phone…");
+                    cloudflareDeployStatus.setText("Worker and D1 are online. Pairing this Android device…");
+                });
+
+                byte[] tokenBytes = new byte[32];
+                new SecureRandom().nextBytes(tokenBytes);
+                StringBuilder device = new StringBuilder(64);
+                for (byte value : tokenBytes) device.append(String.format(Locale.US, "%02x", value & 0xff));
+                Arrays.fill(tokenBytes, (byte) 0);
+                String deviceToken = device.toString();
+
+                JSONObject paired = SignalBridgeClient.pair(deployed.baseUrl, deployed.setupCode,
+                        control, deviceToken);
+                if (!paired.optBoolean("paired")) {
+                    throw new IllegalStateException("The Worker was deployed but did not confirm this phone's pairing.");
+                }
+                try {
+                    SignalBridgeClient.updateDeviceProfile(deployed.baseUrl, deviceToken, DeviceProfile.collect(this));
+                } catch (Exception ignored) { }
+                BridgeCredentialStore.saveControlCode(this, control);
+                BridgeCredentialStore.saveDeviceToken(this, deviceToken);
+
+                runOnUiThread(() -> {
+                    baseUrl.setText(deployed.baseUrl);
+                    setupCode.setText("");
+                    accessUrl.setText(deployed.baseUrl + "/secret=" + control + "/");
+                    status.setText("PAIRED · Cloudflare Worker · D1 database · device token encrypted on this phone.");
+                    cloudflareDeployStatus.setText("HOSTED AND CONNECTED · " + deployed.baseUrl
+                            + "\nDatabase: " + deployed.databaseName
+                            + "\nWorker: " + deployed.workerName);
+                    Toast.makeText(this, "AgentDroid is now hosted on your Cloudflare account and this phone is paired.", Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception error) {
+                String message = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+                if (message.length() > 300) message = message.substring(0, 297) + "…";
+                final String detail = message;
+                final CloudflareProvisioner.Deployment partial = deployment;
+                runOnUiThread(() -> {
+                    if (partial != null) {
+                        baseUrl.setText(partial.baseUrl);
+                        setupCode.setText(partial.setupCode);
+                        accessUrl.setText(partial.baseUrl + "/secret=" + control + "/");
+                        cloudflareDeployStatus.setText("Worker deployed, but automatic pairing failed: " + detail
+                                + "\nThe generated SETUP_CODE is placed in the pairing field; retry Pair and activate private URL.");
+                    } else {
+                        cloudflareDeployStatus.setText("Cloudflare deployment failed: " + detail);
+                    }
+                    cloudflareDeployStatus.setTextColor(0xffb54742);
+                });
+            } finally {
+                runOnUiThread(() -> {
+                    deployCloudflareButton.setEnabled(true);
+                    if (testWorkerButton != null) testWorkerButton.setEnabled(true);
+                    if (pairButton != null) pairButton.setEnabled(true);
+                });
+            }
+        });
+    }
+
+    private String createControlCode() {
+        SecureRandom random = new SecureRandom();
+        StringBuilder code = new StringBuilder(12);
+        code.append((char) ('1' + random.nextInt(9)));
+        while (code.length() < 12) code.append((char) ('0' + random.nextInt(10)));
+        return code.toString();
+    }
+
     private void copyAccessUrl() {
         String value = accessUrl.getText().toString().trim();
         String deviceToken;
@@ -619,6 +810,7 @@ public final class SignalSettingsActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (cloudflareApiToken != null) cloudflareApiToken.setText("");
         executor.shutdownNow();
         super.onDestroy();
     }
