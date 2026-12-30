@@ -90,7 +90,7 @@ R8 8.1.56 is loaded from `toolchain/r8.jar` when supplied. Otherwise the build d
 
 Pushes and pull requests to `AI` run the Android build, source-policy checks, CodeQL security-extended analysis, APK metadata and ZIP-integrity checks, and APK signature verification. Successful pushes update the version's existing testing pre-release (`v<version>-beta.1`) in place. Each update replaces the previous APK asset; the release contains only the APK, with no checksum, build-info or signature-report attachments. The release note is intentionally brief: this is a public testing preview, may contain bugs or incomplete features, and is not intended for production use.
 
-The Actions artifact also contains only the APK. CI assigns each run a higher Android version code so a newer build can be installed over an older one when the same signing identity is used. Configure a persistent signing key under the repository Actions secrets below: without it, CI uses a temporary key and Android will reject an update over an APK signed with a different key.
+The Actions artifact and testing pre-release contain only the APK. CI assigns each run a higher Android version code, and every build uses the same fixed repository debug signing identity so a new testing build can install over the previous one.
 
 ## Signing
 

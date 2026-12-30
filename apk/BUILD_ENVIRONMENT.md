@@ -1,6 +1,6 @@
 # Build environment
 
-AgentDroid uses a small shell build pipeline with the installed Android SDK. It does not rely on Gradle or check the SDK into the repository. The UI supports system/light/dark appearance, and the Activity handles status/navigation bar and display-cutout insets for Android 15+ edge-to-edge enforcement.
+AgentDroid uses a small shell build pipeline with the installed Android SDK. It does not rely on Gradle or check the SDK into the repository. The UI provides separate Auto, Light and Dark appearance choices with vector icons. The Settings shortcut opens the Signal and Cloudflare settings screen, and the Activity handles status/navigation bar and display-cutout insets for Android 15+ edge-to-edge enforcement.
 
 ## Toolchain
 
@@ -25,9 +25,9 @@ AgentDroid uses a small shell build pipeline with the installed Android SDK. It 
 
 The script reads `ANDROID_SDK_ROOT` (or `ANDROID_HOME`), `ANDROID_API_LEVEL` and `ANDROID_BUILD_TOOLS_VERSION`. The defaults target API 36 and Build Tools 36.0.0.
 
-## OpenAI Responses API and web search
+## Local agent and private Signal bridge
 
-When the configured endpoint host is `api.openai.com`, AgentDroid uses `/v1/responses`, the built-in `web_search` tool and a strict `browser_action` function schema. Other HTTPS-compatible endpoints continue to use Chat Completions for interoperability. API keys remain stored in Android Keystore and are sent only to the configured model provider.
+The in-app model-provider connector has been removed. The browser workspace no longer contains model endpoint, model name, provider API-key or page-context-sharing controls, and it does not call an external model-provider API directly. Basic browser actions, page inspection, auditing and same-origin crawling run locally. More advanced remote AI requests remain available through the separate private Signal bridge after its one-time owner approval; that bridge is not a model-provider setting in the Android app. On first launch after upgrading, `LegacyModelSettingsCleanup` removes the old provider endpoint/model/sharing preferences and encrypted provider-key preferences.
 
 ## Production code and asset optimization
 
@@ -41,7 +41,7 @@ The .build/, release/ and node_modules/ directories are generated/local outputs 
 
 ## UI layout and window insets
 
-The main browser/agent split adapts to available width, and the Signal settings/history screens use narrower centered content gutters on larger windows. Interactive controls use touch-friendly minimum dimensions. On API 30 and newer, shared edge-to-edge layout handling reads system-bar and display-cutout insets through WindowInsets.Type; older Android versions use the compatible legacy inset path.
+The main browser/agent split adapts to available width, and the Settings and connection-history screens use narrower centered content gutters on larger windows. Interactive controls use touch-friendly minimum dimensions. On API 30 and newer, shared edge-to-edge layout handling reads system-bar and display-cutout insets through WindowInsets.Type; older Android versions use the compatible legacy inset path.
 
 ## Signal HTTPS transport
 
@@ -69,4 +69,4 @@ Previous published CI builds used temporary keys whose private files were discar
 
 ## Outputs
 
-The build output directory contains the signed APK, build metadata, signature verification, SHA-256 checksum and private diagnostic reports. CI uploads them as a time-limited GitHub Actions artifact for testing. The Android Build workflow does not create a GitHub Release.
+The local build output directory contains the signed APK, build metadata, signature verification, SHA-256 checksum and private diagnostic reports. CI uploads only the verified APK as a time-limited artifact. Successful pushes to `AI` also update the existing testing pre-release in place; the public release contains only the APK.
