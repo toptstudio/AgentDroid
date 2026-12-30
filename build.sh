@@ -132,7 +132,7 @@ WORKER_BUNDLE="$CLOUDFLARE_BUNDLE_DIR/worker.mjs"
 [[ -s "$WORKER_BUNDLE" ]] || fail 'Cloudflare Worker bundle is missing. Run npm install and npm run bundle in bridge/cloudflare before building the APK.'
 mkdir -p "$CLOUDFLARE_ASSET_DIR/migrations"
 cp "$WORKER_BUNDLE" "$CLOUDFLARE_ASSET_DIR/worker.mjs"
-for migration in 0001_init.sql 0002_connection_approval.sql 0003_request_history_blocklist.sql 0004_device_profile.sql 0005_headless_browser_sessions.sql; do
+for migration in 0001_initial.sql 0002_connection_approval.sql 0003_request_history_blocklist.sql 0004_device_profile.sql 0005_headless_browser_sessions.sql; do
     source_migration="$PROJECT_DIR/bridge/cloudflare/migrations/$migration"
     [[ -s "$source_migration" ]] || fail "Cloudflare migration asset is missing: $migration"
     cp "$source_migration" "$CLOUDFLARE_ASSET_DIR/migrations/$migration"
