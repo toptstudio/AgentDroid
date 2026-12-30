@@ -335,7 +335,7 @@ if java_has "$MAIN_ACTIVITY" 'response.proceed()'; then
     echo 'Safe Browsing must never proceed past a flagged destination.' >&2
     exit 1
 fi
-if ! grep -q '"max_tool_calls", 2' "$APK_ROOT/src/studio/topt/agentdroid/agent/CloudModelClient.java"; then
+if ! grep -Eq '"max_tool_calls",[[:space:]]*2' "$APK_ROOT/src/studio/topt/agentdroid/agent/CloudModelClient.java"; then
     echo 'Built-in model tool calls must have a bounded per-response limit.' >&2
     exit 1
 fi
