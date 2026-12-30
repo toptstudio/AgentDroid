@@ -1048,15 +1048,6 @@ public final class SignalSettingsActivity extends Activity {
                         }));
 
                 final CloudflareProvisioner.Deployment deployed = deployment;
-                final String healthUrl = deployed.baseUrl + "/api/health";
-                runOnUiThread(() -> {
-                    cloudflareDeployStatus.setText("FINAL HEALTH CHECK · GET " + healthUrl);
-                    cloudflareDeployStatus.setTextColor(colorTextSecondary());
-                });
-                JSONObject health = SignalBridgeClient.checkHealth(deployed.baseUrl);
-                CloudflareProvisioner.requireReadyHealth(health);
-                final int healthHttpStatus = health.optInt("http_status", 200);
-
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                         .putString("signal_bridge_url", deployed.baseUrl)
                         .remove("signal_cloudflare_worker_name")
@@ -1069,6 +1060,15 @@ public final class SignalSettingsActivity extends Activity {
                     status.setText("Cloudflare Worker deployed. Pairing this phone…");
                     cloudflareDeployStatus.setText("Worker and D1 are online. Pairing this Android device…");
                 });
+
+                final String healthUrl = deployed.baseUrl + "/api/health";
+                runOnUiThread(() -> {
+                    cloudflareDeployStatus.setText("FINAL HEALTH CHECK · GET " + healthUrl);
+                    cloudflareDeployStatus.setTextColor(colorTextSecondary());
+                });
+                JSONObject health = SignalBridgeClient.checkHealth(deployed.baseUrl);
+                CloudflareProvisioner.requireReadyHealth(health);
+                final int healthHttpStatus = health.optInt("http_status", 200);
 
                 byte[] tokenBytes = new byte[32];
                 new SecureRandom().nextBytes(tokenBytes);
