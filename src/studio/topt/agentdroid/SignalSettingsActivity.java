@@ -302,7 +302,10 @@ public final class SignalSettingsActivity extends Activity {
                 controlCode.setText(saved);
                 String base = SignalBridgeClient.normalizeBaseUrl(baseUrl.getText().toString());
                 if (base != null) accessUrl.setText(base + "/secret=" + saved + "/");
-                status.setText("A 12-digit control code is stored encrypted on this phone.");
+                String deviceToken = BridgeCredentialStore.readDeviceToken(this);
+                status.setText(deviceToken.isEmpty()
+                        ? "A 12-digit control code is stored encrypted. This phone still needs pairing."
+                        : "PAIRED · Device credential is stored encrypted on this phone.");
                 if (workerStatus != null) workerStatus.setText("Saved Worker URL found. Test the connection to check its deployment and D1 database.");
             }
         } catch (Exception e) {
@@ -316,7 +319,13 @@ public final class SignalSettingsActivity extends Activity {
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
             @Override public void afterTextChanged(Editable editable) {
                 String base = SignalBridgeClient.normalizeBaseUrl(editable.toString());
-                if (base == null) return;
+                if (base == null) {
+                    if (workerStatus != null) {
+                        workerStatus.setText("Enter the full HTTPS workers.dev address, then test it.");
+                        workerStatus.setTextColor(0xff617188);
+                    }
+                    return;
+                }
                 SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
                 String previousBase = prefs.getString("signal_bridge_url", "");
                 if (!base.equals(previousBase)) {
@@ -326,10 +335,10 @@ public final class SignalSettingsActivity extends Activity {
                         return;
                     }
                     status.setText("Server address changed. Pair this device with the new Worker URL.");
-                if (workerStatus != null) {
-                    workerStatus.setText("Address changed. Test this Worker before pairing.");
-                    workerStatus.setTextColor(0xff617188);
-                }
+                    if (workerStatus != null) {
+                        workerStatus.setText("Address changed. Test this Worker before pairing.");
+                        workerStatus.setTextColor(0xff617188);
+                    }
                 }
                 prefs.edit().putString("signal_bridge_url", base).apply();
                 refreshPrivateUrlPreview(base);
@@ -464,17 +473,18 @@ public final class SignalSettingsActivity extends Activity {
                 String secret = response.optString("pairing_secret", "unknown");
                 String message;
                 int color;
-                if ("ready".equals(response.optString("status"))
-                        && "ready".equals(database) && "configured".equals(secret)) {
+                if ("ready".equals(database) && "configured".equals(secret)) {
                     message = "CONNECTED · Worker online · D1 ready · pairing secret configured.";
                     color = 0xff18734a;
-                } else if ("ready".equals(response.optString("status"))
-                        && "ready".equals(database) && "missing".equals(secret)) {
+                } else if ("ready".equals(database) && "missing".equals(secret)) {
                     message = "Worker and D1 are online, but SETUP_CODE is missing. Run: npx wrangler secret put SETUP_CODE";
                     color = 0xff9a6415;
+                } else if ("unavailable".equals(database)) {
+                    message = "Worker is deployed, but D1 is unavailable. Check the database ID, DB binding and migrations.";
+                    color = 0xffb54742;
                 } else {
-                    message = "Worker responded, but setup is incomplete. Check the D1 binding, migrations and SETUP_CODE.";
-                    color = 0xff9a6415;
+                    message = "The URL responded, but this is not the AgentDroid Signal Worker health endpoint.";
+                    color = 0xffb54742;
                 }
                 final String result = message;
                 final int resultColor = color;
