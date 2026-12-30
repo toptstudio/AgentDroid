@@ -39,6 +39,22 @@ if grep -nE 'controlCode[.]setText[(]saved[)]' "$SIGNAL_SETTINGS"; then
     exit 1
 fi
 
+for SOURCE_FILE in "$SIGNAL_SETTINGS" "$ROOT/src/studio/topt/agentdroid/bridge/CloudflareProvisioner.java"; do
+    if grep -nE 'putString[(]["]signal_cloudflare_(account_id|worker_name)["]' "$SOURCE_FILE"; then
+        echo 'Cloudflare deployment identifiers must not be stored in cleartext preferences.' >&2
+        exit 1
+    fi
+done
+
+for TLS_CLIENT in \
+    "$ROOT/src/studio/topt/agentdroid/bridge/SignalBridgeClient.java" \
+    "$ROOT/src/studio/topt/agentdroid/bridge/CloudflareProvisioner.java"; do
+    if ! grep -q 'certificatePinner(CloudflareTlsPins.PINNER)' "$TLS_CLIENT"; then
+        echo "Cloudflare TLS certificate pinning is missing from $TLS_CLIENT." >&2
+        exit 1
+    fi
+done
+
 MAIN_ACTIVITY="$ROOT/src/studio/topt/agentdroid/MainActivity.java"
 if ! grep -q 'onRenderProcessGone' "$MAIN_ACTIVITY"; then
     echo 'WebView renderer termination must be handled without crashing the app.' >&2
