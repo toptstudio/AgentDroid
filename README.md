@@ -2,8 +2,8 @@
 
 **Android application:** AgentDroid  
 **Application ID:** `studio.topt.agentdroid`  
-**APK filename:** `AgentDroid-0.3.3.apk`  
-**Version:** `0.3.3` (version code `6`)  
+**APK filename:** `AgentDroid-0.3.5.apk`  
+**Version:** `0.3.5` (version code `8`)  
 **Language:** Java
 
 AgentDroid is an Android browser with a separate AI-agent workspace. It combines local page inspection, browser diagnostics and guarded browser actions with an optional OpenAI-compatible model endpoint. The Android app validates each supported action before executing it; a model response is a proposal, not privileged code.
@@ -80,7 +80,7 @@ bash build.sh
 The build creates:
 
 ```text
-release/output/AgentDroid-0.3.3.apk
+release/output/AgentDroid-0.3.5.apk
 release/output/build-info.txt
 release/output/SIGNATURE-VERIFICATION.txt
 release/output/SHA256SUMS.txt
