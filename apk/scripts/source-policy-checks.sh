@@ -2,7 +2,56 @@
 set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 APK_ROOT="$ROOT/apk"
-
+java_has() {
+    python3 - "$1" "$2" <<'PY'
+import sys
+def compact(value):
+    out = []
+    i = 0
+    while i < len(value):
+        if value.startswith("//", i):
+            i += 2
+            while i < len(value) and value[i] not in "\r\n":
+                i += 1
+            continue
+        if value.startswith("/*", i):
+            end = value.find("*/", i + 2)
+            i = len(value) if end < 0 else end + 2
+            continue
+        if value.startswith('"""', i):
+            end = value.find('"""', i + 3)
+            if end < 0:
+                out.append(value[i:])
+                break
+            out.append(value[i:end + 3])
+            i = end + 3
+            continue
+        if value[i] in ('"', "'"):
+            quote = value[i]
+            start = i
+            i += 1
+            while i < len(value):
+                if value[i] == "\\":
+                    i += 2
+                    continue
+                if value[i] == quote:
+                    i += 1
+                    break
+                i += 1
+            out.append(value[start:i])
+            continue
+        if value[i].isspace():
+            i += 1
+            continue
+        out.append(value[i])
+        i += 1
+    return "".join(out)
+with open(sys.argv[1], encoding="utf-8") as source:
+    haystack = compact(source.read())
+needle = compact(sys.argv[2])
+raise SystemExit(0 if needle in haystack else 1)
+PY
+}
 if grep -RIn --include='*.java' 'addJavascriptInterface' "$APK_ROOT/src"; then
     echo 'A native JavaScript interface must not be exposed to untrusted browser pages.' >&2
     exit 1
@@ -27,95 +76,93 @@ if grep -RIn --include='*.java' -E 'AES/(CBC|ECB)/|DES/|MD5|SHA-1' "$APK_ROOT/sr
     echo 'A weak cryptographic primitive was found.' >&2
     exit 1
 fi
-
 bash "$APK_ROOT/scripts/check-version-consistency.sh"
-
 SIGNAL_SETTINGS="$APK_ROOT/src/studio/topt/agentdroid/SignalSettingsActivity.java"
 CLOUDFLARE_PROVISIONER="$APK_ROOT/src/studio/topt/agentdroid/bridge/CloudflareProvisioner.java"
 CREDENTIAL_STORE="$APK_ROOT/src/studio/topt/agentdroid/security/BridgeCredentialStore.java"
 MAIN_ACTIVITY="$APK_ROOT/src/studio/topt/agentdroid/MainActivity.java"
 PAGE_INSPECTOR="$APK_ROOT/src/studio/topt/agentdroid/browser/PageInspector.java"
 SIGNAL_CLIENT="$APK_ROOT/src/studio/topt/agentdroid/bridge/SignalBridgeClient.java"
-if ! grep -q '"/user/tokens/verify"' "$CLOUDFLARE_PROVISIONER"; then
+if ! java_has "$CLOUDFLARE_PROVISIONER" '"/user/tokens/verify"'; then
     echo 'Cloudflare deployment must verify the API token before provisioning resources.' >&2
     exit 1
 fi
-if ! grep -q 'verifyAccess(account, token, hostname, listener)' "$CLOUDFLARE_PROVISIONER"; then
+if ! java_has "$CLOUDFLARE_PROVISIONER" 'verifyAccess(account, token, hostname, listener)'; then
     echo 'Cloudflare deployment must verify the active website zone for its selected custom hostname.' >&2
     exit 1
 fi
-if ! grep -q 'resolveManagedZone(account, hostname, token)' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -q 'attachWorkerDomain(account, name, hostname, token)' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq '"/accounts/" + account + "/workers/domains"' "$CLOUDFLARE_PROVISIONER"; then
+if ! java_has "$CLOUDFLARE_PROVISIONER" 'resolveManagedZone(account, hostname, token)' \
+        || ! java_has "$CLOUDFLARE_PROVISIONER" 'attachWorkerDomain(account, name, hostname, token)' \
+        || ! java_has "$CLOUDFLARE_PROVISIONER" '"/accounts/" + account + "/workers/domains"'; then
     echo 'Automatic hosting must attach the selected custom hostname to the Worker in an account-owned zone.' >&2
     exit 1
 fi
-if grep -Fq '"/accounts/" + account + "/workers/subdomain"' "$CLOUDFLARE_PROVISIONER" \
-        || grep -Fq '"/accounts/" + account + "/workers/scripts/" + workerName + "/subdomain"' "$CLOUDFLARE_PROVISIONER"; then
+if java_has "$CLOUDFLARE_PROVISIONER" '"/accounts/" + account + "/workers/subdomain"' \
+        || java_has "$CLOUDFLARE_PROVISIONER" '"/accounts/" + account + "/workers/scripts/" + workerName + "/subdomain"'; then
     echo 'Automatic hosting must not create or modify a workers.dev subdomain.' >&2
     exit 1
 fi
-if grep -Fq 'awaitCustomDomainHealth' "$CLOUDFLARE_PROVISIONER" \
-        || grep -Fq '300L' "$CLOUDFLARE_PROVISIONER"; then
+if java_has "$CLOUDFLARE_PROVISIONER" 'awaitCustomDomainHealth' \
+        || java_has "$CLOUDFLARE_PROVISIONER" '300L'; then
     echo 'Automatic hosting must not use a five-minute DNS polling countdown.' >&2
     exit 1
 fi
-if grep -Fq 'apiJson("DELETE", "/accounts/" + account + "/workers/domains/' "$CLOUDFLARE_PROVISIONER" \
-        || grep -Fq 'apiJson("DELETE", "/accounts/" + account + "/workers/scripts/' "$CLOUDFLARE_PROVISIONER"; then
+if java_has "$CLOUDFLARE_PROVISIONER" 'apiJson("DELETE", "/accounts/" + account + "/workers/domains/' \
+        || java_has "$CLOUDFLARE_PROVISIONER" 'apiJson("DELETE", "/accounts/" + account + "/workers/scripts/'; then
     echo 'Automatic hosting must not delete a live Worker Custom Domain or Worker script during updates.' >&2
     exit 1
 fi
-if ! grep -Fq 'domain.put("override_existing_origin", true)' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq 'public static String repairCustomDomain(' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq 'repairCloudflareButton = button("Repair Cloudflare hostname")' "$SIGNAL_SETTINGS" \
-        || ! grep -Fq 'lookupCloudflareDoh(' "$SIGNAL_CLIENT" \
-        || ! grep -Fq 'Dns.SYSTEM.lookup(hostname)' "$SIGNAL_CLIENT" \
-        || ! grep -Fq 'application/dns-json' "$SIGNAL_CLIENT" \
-        || ! grep -Fq 'deployed.baseUrl + "/api/health"' "$SIGNAL_SETTINGS" \
-        || ! grep -Fq 'SignalBridgeClient.checkHealth(deployed.baseUrl)' "$SIGNAL_SETTINGS" \
-        || ! grep -Fq 'CloudflareProvisioner.requireReadyHealth(health)' "$SIGNAL_SETTINGS" \
-        || ! grep -Fq 'Continue only if you authorize this hostname routing repair.' "$SIGNAL_SETTINGS"; then
+if ! java_has "$CLOUDFLARE_PROVISIONER" 'domain.put("override_existing_origin", true)' \
+        || ! java_has "$CLOUDFLARE_PROVISIONER" 'public static String repairCustomDomain(' \
+        || ! java_has "$SIGNAL_SETTINGS" 'repairCloudflareButton = button("Repair Cloudflare hostname")' \
+        || ! java_has "$SIGNAL_CLIENT" 'lookupCloudflareDoh(' \
+        || ! java_has "$SIGNAL_CLIENT" 'Dns.SYSTEM.lookup(hostname)' \
+        || ! java_has "$SIGNAL_CLIENT" 'application/dns-json' \
+        || ! java_has "$SIGNAL_SETTINGS" 'deployed.baseUrl + "/api/health"' \
+        || ! java_has "$SIGNAL_SETTINGS" 'SignalBridgeClient.checkHealth(deployed.baseUrl)' \
+        || ! java_has "$SIGNAL_SETTINGS" 'CloudflareProvisioner.requireReadyHealth(health)' \
+        || ! java_has "$SIGNAL_SETTINGS" 'Continue only if you authorize this hostname routing repair.'; then
     echo 'Automatic hosting must preserve live Worker/DNS resources, use secure DNS fallback, and offer a non-destructive Custom Domain repair.' >&2
     exit 1
 fi
-if grep -Fq '"type", "browser_rendering"' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq '.put("type", "browser").put("name", "BROWSER")' "$CLOUDFLARE_PROVISIONER"; then
+if java_has "$CLOUDFLARE_PROVISIONER" '"type", "browser_rendering"' \
+        || ! java_has "$CLOUDFLARE_PROVISIONER" '.put("type", "browser").put("name", "BROWSER")'; then
     echo 'Cloudflare Worker uploads must use the current browser binding type for BROWSER.' >&2
     exit 1
 fi
-if grep -q 'Browser Run: Edit' "$SIGNAL_SETTINGS"; then
+if java_has "$SIGNAL_SETTINGS" 'Browser Run: Edit'; then
     echo 'Browser Run REST API permission must not be required for the Worker binding deployment flow.' >&2
     exit 1
 fi
-if ! grep -q 'verifyCloudflareAccess()' "$SIGNAL_SETTINGS"; then
+if ! java_has "$SIGNAL_SETTINGS" 'verifyCloudflareAccess()'; then
     echo 'Signal settings must expose the read-only Cloudflare access check.' >&2
     exit 1
 fi
-if grep -q 'LOCAL EXECUTOR' "$MAIN_ACTIVITY" || grep -q 'pageStatus' "$MAIN_ACTIVITY"; then
+if java_has "$MAIN_ACTIVITY" 'LOCAL EXECUTOR' || java_has "$MAIN_ACTIVITY" 'pageStatus'; then
     echo 'Redundant readiness and duplicate page URL text must stay removed from the browser UI.' >&2
     exit 1
 fi
-if ! grep -q 'R.drawable.ic_status_ready' "$MAIN_ACTIVITY" || ! grep -q 'R.drawable.ic_status_not_ready' "$MAIN_ACTIVITY"; then
+if ! java_has "$MAIN_ACTIVITY" 'R.drawable.ic_status_ready' || ! java_has "$MAIN_ACTIVITY" 'R.drawable.ic_status_not_ready'; then
     echo 'The brand bar must use green and red vector readiness dots.' >&2
     exit 1
 fi
-if ! grep -q 'javascriptToggle = smallButton' "$MAIN_ACTIVITY" || ! grep -q 'Tap JS OFF beside Inspect' "$MAIN_ACTIVITY"; then
+if ! java_has "$MAIN_ACTIVITY" 'javascriptToggle = smallButton' || ! java_has "$MAIN_ACTIVITY" 'Tap JS OFF beside Inspect'; then
     echo 'The JavaScript toggle must remain beside Inspect with clear guidance.' >&2
     exit 1
 fi
-if ! grep -q 'BridgeCredentialStore.saveCloudflareCredentials(this, account, token)' "$SIGNAL_SETTINGS"; then
+if ! java_has "$SIGNAL_SETTINGS" 'BridgeCredentialStore.saveCloudflareCredentials(this, account, token)'; then
     echo 'Successful Cloudflare access verification must persist the account and token securely.' >&2
     exit 1
 fi
-if ! grep -q 'BridgeCredentialStore.saveCloudflareCredentials(context, account, token)' "$CLOUDFLARE_PROVISIONER"; then
+if ! java_has "$CLOUDFLARE_PROVISIONER" 'BridgeCredentialStore.saveCloudflareCredentials(context, account, token)'; then
     echo 'Automatic deployment must persist credentials after its successful access verification.' >&2
     exit 1
 fi
-if ! grep -q 'CLOUDFLARE_API_TOKEN_CIPHER' "$CREDENTIAL_STORE" || ! grep -q 'AES/GCM/NoPadding' "$CREDENTIAL_STORE"; then
+if ! java_has "$CREDENTIAL_STORE" 'CLOUDFLARE_API_TOKEN_CIPHER' || ! java_has "$CREDENTIAL_STORE" 'AES/GCM/NoPadding'; then
     echo 'Cloudflare API tokens must be stored using Android Keystore-backed authenticated encryption.' >&2
     exit 1
 fi
-if ! grep -q 'readCloudflareApiToken(Context context)' "$CREDENTIAL_STORE"; then
+if ! java_has "$CREDENTIAL_STORE" 'readCloudflareApiToken(Context context)'; then
     echo 'Saved Cloudflare API tokens must be restored by the credential store.' >&2
     exit 1
 fi
@@ -127,7 +174,7 @@ if grep -n 'redactedPrivateUrl' "$SIGNAL_SETTINGS"; then
     echo 'Remove masked private URL previews from Signal UI.' >&2
     exit 1
 fi
-if grep -q 'ANDROID-FIRST' "$MAIN_ACTIVITY"; then
+if java_has "$MAIN_ACTIVITY" 'ANDROID-FIRST'; then
     echo 'The obsolete ANDROID-FIRST home label must remain removed.' >&2
     exit 1
 fi
@@ -135,14 +182,14 @@ if ! grep -q 'WebView returned no page snapshot' "$PAGE_INSPECTOR"; then
     echo 'Page inspection must safely handle null JavaScript evaluation results.' >&2
     exit 1
 fi
-if ! grep -Fq 'return HTTP.newCall(request);' "$SIGNAL_CLIENT" \
-        || grep -Fq 'forSignalHostname' "$SIGNAL_CLIENT" \
+if ! java_has "$SIGNAL_CLIENT" 'return HTTP.newCall(request);' \
+        || java_has "$SIGNAL_CLIENT" 'forSignalHostname' \
         || grep -Fq 'forSignalHostname' "$APK_ROOT/src/studio/topt/agentdroid/bridge/CloudflareTlsPins.java"; then
     echo 'Signal custom domains must use Android platform CA validation instead of pinning rotating Cloudflare edge certificates.' >&2
     exit 1
 fi
-if ! grep -q 'cloudflareCustomHostname' "$SIGNAL_SETTINGS" \
-        || ! grep -q 'normalizeCustomHostname' "$SIGNAL_SETTINGS"; then
+if ! java_has "$SIGNAL_SETTINGS" 'cloudflareCustomHostname' \
+        || ! java_has "$SIGNAL_SETTINGS" 'normalizeCustomHostname'; then
     echo 'Automatic Cloudflare hosting must require and validate an explicit custom hostname.' >&2
     exit 1
 fi
@@ -151,22 +198,16 @@ if ! grep -q 'android:networkSecurityConfig="@xml/network_security_config"' "$AP
     echo 'Android Network Security Config must enforce certificate pins for Cloudflare endpoints.' >&2
     exit 1
 fi
-
-# Keep HTTP strictly limited to loopback plus the explicitly approved LAN test host.
-# A Network Security Config overrides android:usesCleartextTraffic on Android 7.0 and later.
 python3 - "$APK_ROOT/res/xml/network_security_config.xml" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
-
 path = sys.argv[1]
 root = ET.parse(path).getroot()
 if root.tag != "network-security-config":
     raise SystemExit("Unexpected Network Security Config root element.")
-
 base = root.find("base-config")
 if base is None or base.get("cleartextTrafficPermitted") != "false":
     raise SystemExit("Cleartext traffic must be denied by the base configuration.")
-
 configs = root.findall("domain-config")
 allow_configs = [
     config for config in configs
@@ -187,7 +228,6 @@ if actual_cleartext_hosts != expected_cleartext_hosts:
         "Cleartext exceptions must be exactly loopback plus 192.168.0.100; got: "
         + ", ".join(sorted(actual_cleartext_hosts))
     )
-
 for config in configs:
     domains = {
         (domain.text or "").strip().lower()
@@ -198,13 +238,11 @@ for config in configs:
             raise SystemExit("Cloudflare HTTPS endpoints must never permit cleartext traffic.")
         if config.find("pin-set") is None:
             raise SystemExit("Cloudflare HTTPS endpoints must retain certificate pinning.")
-
 print("Network security checks passed: loopback and 192.168.0.100 are the only HTTP exceptions.")
 PY
 python3 - "$APK_ROOT/res/drawable/ic_lock_open.xml" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
-
 android = "{http://schemas.android.com/apk/res/android}"
 root = ET.parse(sys.argv[1]).getroot()
 if root.tag != "vector":
@@ -219,23 +257,20 @@ if not any(path.get(android + "pathData") == expected_shackle for path in paths)
     raise SystemExit("The unlocked credential icon's shackle geometry is missing or malformed.")
 if not all(path.get(android + "strokeColor") for path in paths):
     raise SystemExit("The unlocked credential icon must use consistent stroked vector paths.")
-
 print("Unlocked credential vector checks passed.")
 PY
 if grep -nE 'controlCode[.]setText[(]saved[)]' "$SIGNAL_SETTINGS"; then
     echo 'The saved Signal control code must not be populated into a visible input field.' >&2
     exit 1
 fi
-
 for SOURCE_FILE in "$SIGNAL_SETTINGS" "$APK_ROOT/src/studio/topt/agentdroid/bridge/CloudflareProvisioner.java"; do
     if grep -nE 'putString[(]["]signal_cloudflare_(account_id|worker_name)["]' "$SOURCE_FILE"; then
         echo 'Cloudflare deployment identifiers must not be stored in cleartext preferences.' >&2
         exit 1
     fi
 done
-
-if ! grep -Fq 'return HTTP.newCall(request);' "$SIGNAL_CLIENT" \
-        || grep -Fq 'certificatePinner(' "$SIGNAL_CLIENT"; then
+if ! java_has "$SIGNAL_CLIENT" 'return HTTP.newCall(request);' \
+        || java_has "$SIGNAL_CLIENT" 'certificatePinner('; then
     echo 'Signal bridge HTTPS must retain system trust and hostname validation for Cloudflare custom domains.' >&2
     exit 1
 fi
@@ -244,17 +279,16 @@ if ! grep -q 'certificatePinner(CloudflareTlsPins.PINNER)' \
     echo 'Cloudflare API requests must retain the fixed api.cloudflare.com certificate pinner.' >&2
     exit 1
 fi
-
 MAIN_ACTIVITY="$APK_ROOT/src/studio/topt/agentdroid/MainActivity.java"
-if ! grep -q 'onRenderProcessGone' "$MAIN_ACTIVITY"; then
+if ! java_has "$MAIN_ACTIVITY" 'onRenderProcessGone'; then
     echo 'WebView renderer termination must be handled without crashing the app.' >&2
     exit 1
 fi
-if ! grep -q 'onSafeBrowsingHit' "$MAIN_ACTIVITY"; then
+if ! java_has "$MAIN_ACTIVITY" 'onSafeBrowsingHit'; then
     echo 'WebView Safe Browsing hits must have an explicit fail-closed response.' >&2
     exit 1
 fi
-if grep -q 'response.proceed()' "$MAIN_ACTIVITY"; then
+if java_has "$MAIN_ACTIVITY" 'response.proceed()'; then
     echo 'Safe Browsing must never proceed past a flagged destination.' >&2
     exit 1
 fi
@@ -262,79 +296,75 @@ if ! grep -q '"max_tool_calls", 2' "$APK_ROOT/src/studio/topt/agentdroid/agent/C
     echo 'Built-in model tool calls must have a bounded per-response limit.' >&2
     exit 1
 fi
-
-if ! grep -q 'public static String enableAiCrawling' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq '"/zones/" + zoneId + "/bot_management"' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq '"/zones?name=" + zoneName' "$CLOUDFLARE_PROVISIONER"; then
+if ! java_has "$CLOUDFLARE_PROVISIONER" 'public static String enableAiCrawling' \
+        || ! java_has "$CLOUDFLARE_PROVISIONER" '"/zones/" + zoneId + "/bot_management"' \
+        || ! java_has "$CLOUDFLARE_PROVISIONER" '"/zones?name=" + zoneName'; then
     echo 'AI website access must resolve a Cloudflare zone and use its Bot Management API.' >&2
     exit 1
 fi
-if ! grep -Fq 'update.put("ai_user", "disabled")' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq 'update.put("ai_search", "disabled")' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq 'update.put("crawler_protection", "disabled")' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq 'update.put("bot_preference_sync_enabled", true)' "$CLOUDFLARE_PROVISIONER"; then
+if ! java_has "$CLOUDFLARE_PROVISIONER" 'update.put("ai_user", "disabled")' \
+        || ! java_has "$CLOUDFLARE_PROVISIONER" 'update.put("ai_search", "disabled")' \
+        || ! java_has "$CLOUDFLARE_PROVISIONER" 'update.put("crawler_protection", "disabled")' \
+        || ! java_has "$CLOUDFLARE_PROVISIONER" 'update.put("bot_preference_sync_enabled", true)'; then
     echo 'AI crawling access must allow agent/search traffic, enable managed preference sync and disable the AI link-maze deterrent.' >&2
     exit 1
 fi
-if ! grep -Fq 'domain.endsWith(".workers.dev")' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq 'shared workers.dev zone' "$CLOUDFLARE_PROVISIONER"; then
+if ! java_has "$CLOUDFLARE_PROVISIONER" 'domain.endsWith(".workers.dev")' \
+        || ! java_has "$CLOUDFLARE_PROVISIONER" 'shared workers.dev zone'; then
     echo 'The AI website access action must explain that workers.dev is not a configurable zone.' >&2
     exit 1
 fi
-if ! grep -Fq '"ai_training"' "$CLOUDFLARE_PROVISIONER" \
+if ! java_has "$CLOUDFLARE_PROVISIONER" '"ai_training"' \
         || grep -Eq 'put\("ai_training",[[:space:]]*"disabled"\)' "$CLOUDFLARE_PROVISIONER"; then
     echo 'AI website access must preserve the existing AI training preference.' >&2
     exit 1
 fi
-if ! grep -Fq 'button("Enable AI crawling access")' "$SIGNAL_SETTINGS" \
-        || ! grep -Fq 'CloudflareProvisioner.enableAiCrawling(domain, token' "$SIGNAL_SETTINGS" \
-        || ! grep -Fq 'setTitle("Allow AI crawling for this website?")' "$SIGNAL_SETTINGS"; then
+if ! java_has "$SIGNAL_SETTINGS" 'button("Enable AI crawling access")' \
+        || ! java_has "$SIGNAL_SETTINGS" 'CloudflareProvisioner.enableAiCrawling(domain, token' \
+        || ! java_has "$SIGNAL_SETTINGS" 'setTitle("Allow AI crawling for this website?")'; then
     echo 'Signal settings must provide a separately confirmed AI crawling access action.' >&2
     exit 1
 fi
-if ! grep -Fq 'Zone: Zone Read' "$SIGNAL_SETTINGS" \
-        || ! grep -Fq 'Zone: Bot Management Read' "$SIGNAL_SETTINGS" \
-        || ! grep -Fq 'Zone: Bot Management Edit' "$SIGNAL_SETTINGS"; then
+if ! java_has "$SIGNAL_SETTINGS" 'Zone: Zone Read' \
+        || ! java_has "$SIGNAL_SETTINGS" 'Zone: Bot Management Read' \
+        || ! java_has "$SIGNAL_SETTINGS" 'Zone: Bot Management Edit'; then
     echo 'The AI crawling setup guide must document its least-privilege Cloudflare token permissions.' >&2
     exit 1
 fi
-
-if ! grep -Fq 'public static void saveWorkerSetupSecret' "$CREDENTIAL_STORE" \
-        || ! grep -Fq 'public static String readWorkerSetupSecret' "$CREDENTIAL_STORE" \
-        || ! grep -Fq 'saveWorkerSetupSecret(context, setupCode)' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq 'BridgeCredentialStore.readWorkerSetupSecret(this)' "$SIGNAL_SETTINGS"; then
+if ! java_has "$CREDENTIAL_STORE" 'public static void saveWorkerSetupSecret' \
+        || ! java_has "$CREDENTIAL_STORE" 'public static String readWorkerSetupSecret' \
+        || ! java_has "$CLOUDFLARE_PROVISIONER" 'saveWorkerSetupSecret(context, setupCode)' \
+        || ! java_has "$SIGNAL_SETTINGS" 'BridgeCredentialStore.readWorkerSetupSecret(this)'; then
     echo 'The current Cloudflare Worker SETUP_CODE must be persisted and restored using encrypted on-device storage.' >&2
     exit 1
 fi
-if grep -Fq 'setupCode.setText("");' "$SIGNAL_SETTINGS"; then
+if java_has "$SIGNAL_SETTINGS" 'setupCode.setText("");'; then
     echo 'Successful pairing must not discard the recoverable Worker setup secret from the settings screen.' >&2
     exit 1
 fi
-if ! grep -Fq 'restoreSavedWorkerSetupSecret' "$SIGNAL_SETTINGS" \
-        || ! grep -Fq 'toggleWorkerSetupSecretVisibility' "$SIGNAL_SETTINGS" \
-        || ! grep -Fq 'copyWorkerSetupSecret' "$SIGNAL_SETTINGS"; then
+if ! java_has "$SIGNAL_SETTINGS" 'restoreSavedWorkerSetupSecret' \
+        || ! java_has "$SIGNAL_SETTINGS" 'toggleWorkerSetupSecretVisibility' \
+        || ! java_has "$SIGNAL_SETTINGS" 'copyWorkerSetupSecret'; then
     echo 'Signal settings must provide restore, show and copy actions for the encrypted Worker setup secret.' >&2
     exit 1
 fi
-if ! grep -Fq 'pasteVerificationCode(verification)' "$MAIN_ACTIVITY" \
-        || ! grep -Fq 'PREF_SIGNAL_SESSION_EXPIRES_AT' "$MAIN_ACTIVITY" \
-        || ! grep -Fq 'AI ACCESS OFF' "$MAIN_ACTIVITY"; then
+if ! java_has "$MAIN_ACTIVITY" 'pasteVerificationCode(verification)' \
+        || ! java_has "$MAIN_ACTIVITY" 'PREF_SIGNAL_SESSION_EXPIRES_AT' \
+        || ! java_has "$MAIN_ACTIVITY" 'AI ACCESS OFF'; then
     echo 'The AI approval popup must support code paste and the main screen must show explicit session-access status.' >&2
     exit 1
 fi
-if ! grep -Fq 'popup on the main AgentDroid browser screen' "$SIGNAL_SETTINGS" \
-        || ! grep -Fq 'does not approve a private AgentDroid session' "$SIGNAL_SETTINGS"; then
+if ! java_has "$SIGNAL_SETTINGS" 'popup on the main AgentDroid browser screen' \
+        || ! java_has "$SIGNAL_SETTINGS" 'does not approve a private AgentDroid session'; then
     echo 'Signal settings must distinguish the private device session from public AI crawler preferences.' >&2
     exit 1
 fi
-
 if ! grep -Fq 'await env.DB.batch([expireOlderSameIp, insertLatest])' "$ROOT/bridge/cloudflare/src/index.ts" \
         || ! grep -Fq 'ORDER BY created_at ASC LIMIT 5' "$ROOT/bridge/cloudflare/src/index.ts" \
         || ! grep -Fq 'requester_ip_hash != ?' "$ROOT/bridge/cloudflare/src/index.ts"; then
     echo 'Pending AI approvals must collapse to the newest challenge per source IP and be served oldest-first across distinct IPs.' >&2
     exit 1
 fi
-
 PROGUARD="$APK_ROOT/proguard-rules.pro"
 for component in MainActivity SignalSettingsActivity SignalAccessActivity AgentStatusService; do
     if ! grep -Fq -- "-keep,allowoptimization class studio.topt.agentdroid.$component" "$PROGUARD"; then
@@ -348,7 +378,6 @@ if ! grep -Fq -- '-keepclassmembers,allowoptimization class studio.topt.agentdro
     echo 'R8 must preserve Android framework callbacks without freezing every Activity method.' >&2
     exit 1
 fi
-
 if ! grep -Fq 'ZIPALIGN=' "$APK_ROOT/build.sh" \
         || ! grep -Fq '"$ZIPALIGN" -f -v 4 "$UNSIGNED_APK" "$ALIGNED_APK"' "$APK_ROOT/build.sh" \
         || ! grep -Fq '"$ZIPALIGN" -c -v 4 "$TARGET_APK"' "$APK_ROOT/build.sh" \
@@ -356,7 +385,6 @@ if ! grep -Fq 'ZIPALIGN=' "$APK_ROOT/build.sh" \
     echo 'The final APK must use maximum ZIP compression and be aligned before signing.' >&2
     exit 1
 fi
-
 MINIFIER="$APK_ROOT/scripts/minify-page-inspector.js"
 if ! grep -Fq 'minify-page-inspector.js' "$APK_ROOT/build.sh" \
         || ! grep -Fq 'MINIFIED_PAGE_INSPECTOR' "$APK_ROOT/build.sh" \
@@ -372,5 +400,5 @@ if ! grep -Fq 'WindowInsets.Type.systemBars()' "$APK_ROOT/src/studio/topt/agentd
     echo 'Modern Android layouts must account for system bars and display cutouts.' >&2
     exit 1
 fi
-
 printf 'Source policy checks passed.\n'
+

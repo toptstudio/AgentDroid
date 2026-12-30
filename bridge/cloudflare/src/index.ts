@@ -415,7 +415,6 @@ async function openHeadlessBrowser(
         const previous = await puppeteer.connect(env.BROWSER, storedSessionId);
         await previous.close();
       } catch {
-        // The old session may already have expired.
       }
       storedSessionId = null;
     }
@@ -427,7 +426,6 @@ async function openHeadlessBrowser(
       if (!target) {
         throw new Error("The headless browser session expired. Reopen the page with headless_open.");
       }
-      // A fresh target URL below gets a new session with hostname guardrails.
     }
   }
   if (!target) {
@@ -492,7 +490,6 @@ async function closeHeadlessSession(env: Env, approvalId: string): Promise<void>
     const browser = await puppeteer.connect(env.BROWSER, sessionId);
     await browser.close();
   } catch {
-    // The browser may already have expired or been closed by Browser Run.
   }
 }
 
@@ -740,7 +737,6 @@ export default {
       await closeAllHeadlessSessions(env);
       return json({ paired: true, control_digits: 12, device_token_saved: true, previous_sessions_revoked: true });
     }
-
 
     if (path === "/api/device/profile" && request.method === "POST") {
       if (!await authorizeDevice(request, env)) return json({ error: "Device authentication failed." }, 401);
