@@ -401,6 +401,7 @@ public final class MainActivity extends Activity {
 
             @Override public void onPageFinished(WebView view, String url) {
                 currentUrl = url;
+                rendererRecoveryCount = 0;
                 if (!addressInput.hasFocus()) addressInput.setText(url);
                 pageProgress.setProgress(100);
                 pageProgress.setVisibility(View.INVISIBLE);
