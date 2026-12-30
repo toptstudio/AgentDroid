@@ -178,7 +178,7 @@ public final class SignalSettingsActivity extends Activity {
 
         LinearLayout aiAccessCard = card(root);
         aiAccessCard.addView(sectionHeading("AI WEBSITE ACCESS"));
-        TextView aiAccessNote = text("This controls whether public AI assistants and search crawlers may fetch a website in your Cloudflare account. It does not approve a private AgentDroid session or connect ChatGPT to this phone. AgentDroid applies the change directly through Cloudflare while preserving AI model-training preferences.");
+        TextView aiAccessNote = text("This controls whether public AI assistants and search crawlers may fetch a website in your Cloudflare account. It does not approve a private AgentDroid session or connect an external requester to this phone. AgentDroid applies the change directly through Cloudflare while preserving AI model-training preferences.");
         aiAccessNote.setTextColor(secondary);
         aiAccessCard.addView(aiAccessNote);
 
