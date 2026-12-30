@@ -666,6 +666,27 @@ export default {
       });
     }
 
+    if (path === "/api/health" && request.method === "GET") {
+      const pairingSecretConfigured = typeof env.SETUP_CODE === "string" && env.SETUP_CODE.length >= 24;
+      try {
+        const readiness = await env.DB.prepare("SELECT 1 AS ready").first();
+        if (Number(readiness?.ready) !== 1) throw new Error("D1 readiness check failed.");
+        return json({
+          service: "agentdroid-signal",
+          status: pairingSecretConfigured ? "ready" : "needs_setup",
+          database: "ready",
+          pairing_secret: pairingSecretConfigured ? "configured" : "missing"
+        });
+      } catch {
+        return json({
+          service: "agentdroid-signal",
+          status: "degraded",
+          database: "unavailable",
+          pairing_secret: pairingSecretConfigured ? "configured" : "missing"
+        }, 503);
+      }
+    }
+
     if (path === "/api/pair" && request.method === "POST") {
       if (!env.SETUP_CODE || env.SETUP_CODE.length < 24) return json({ error: "Server pairing secret is not configured securely." }, 503);
       if (!constantTimeEqual(request.headers.get("X-Setup-Code") || "", env.SETUP_CODE)) {
