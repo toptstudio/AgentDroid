@@ -31,5 +31,14 @@ public final class CloudflareTlsPins {
             .add("**.workers.dev", CLOUDFLARE_EDGE_CA_PINS)
             .build();
 
+    public static CertificatePinner forSignalHostname(String hostname) {
+        if (hostname == null || hostname.trim().isEmpty()) {
+            throw new IllegalArgumentException("A Cloudflare Worker hostname is required for TLS pinning.");
+        }
+        return new CertificatePinner.Builder()
+                .add(hostname.toLowerCase(java.util.Locale.ROOT), CLOUDFLARE_EDGE_CA_PINS)
+                .build();
+    }
+
     private CloudflareTlsPins() { }
 }

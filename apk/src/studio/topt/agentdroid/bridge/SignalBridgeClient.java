@@ -27,7 +27,6 @@ public final class SignalBridgeClient {
             .readTimeout(12, TimeUnit.SECONDS)
             .writeTimeout(12, TimeUnit.SECONDS)
             .callTimeout(25, TimeUnit.SECONDS)
-            .certificatePinner(CloudflareTlsPins.PINNER)
             .retryOnConnectionFailure(false)
             .followRedirects(false)
             .followSslRedirects(false)
@@ -48,7 +47,7 @@ public final class SignalBridgeClient {
         Request request = requestBuilder(endpoint(baseUrl, "/api/health"), null, null)
                 .get()
                 .build();
-        try (Response response = HTTP.newCall(request).execute()) {
+        try (Response response = newCall(request).execute()) {
             rememberProtocol(response);
             String content = readBody(response);
             JSONObject result = content.isEmpty() ? new JSONObject() : new JSONObject(content);
@@ -72,7 +71,7 @@ public final class SignalBridgeClient {
         Request request = requestBuilder(endpoint(baseUrl, "/api/device/next"), deviceToken, null)
                 .get()
                 .build();
-        try (Response response = HTTP.newCall(request).execute()) {
+        try (Response response = newCall(request).execute()) {
             rememberProtocol(response);
             if (response.code() == 204) return null;
             String content = readBody(response);
@@ -132,7 +131,7 @@ public final class SignalBridgeClient {
 
     private static JSONObject get(String url, String deviceToken) throws Exception {
         Request request = requestBuilder(url, deviceToken, null).get().build();
-        try (Response response = HTTP.newCall(request).execute()) {
+        try (Response response = newCall(request).execute()) {
             rememberProtocol(response);
             String content = readBody(response);
             if (!response.isSuccessful()) throw serverError(response.code(), content);
@@ -146,7 +145,7 @@ public final class SignalBridgeClient {
         RequestBody requestBody = RequestBody.create(payload, JSON_TYPE);
         Request.Builder builder = requestBuilder(url, deviceToken, setupCode);
         builder.method(method, requestBody);
-        try (Response response = HTTP.newCall(builder.build()).execute()) {
+        try (Response response = newCall(builder.build()).execute()) {
             rememberProtocol(response);
             String content = readBody(response);
             if (!response.isSuccessful()) throw serverError(response.code(), content);
@@ -167,6 +166,14 @@ public final class SignalBridgeClient {
             builder.header("X-Setup-Code", setupCode);
         }
         return builder;
+    }
+
+    private static okhttp3.Call newCall(Request request) {
+        String host = request.url().host();
+        OkHttpClient client = HTTP.newBuilder()
+                .certificatePinner(CloudflareTlsPins.forSignalHostname(host))
+                .build();
+        return client.newCall(request);
     }
 
     private static void rememberProtocol(Response response) {
@@ -195,7 +202,6 @@ public final class SignalBridgeClient {
             java.net.URI uri = new java.net.URI(base);
             String host = uri.getHost();
             if (!"https".equalsIgnoreCase(uri.getScheme()) || !isDnsHostname(host)
-                    || !isCloudflareWorkersHostname(host)
                     || (uri.getPort() != -1 && uri.getPort() != 443)
                     || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null
                     || (uri.getPath() != null && !uri.getPath().isEmpty() && !"/".equals(uri.getPath()))) return null;
@@ -209,20 +215,6 @@ public final class SignalBridgeClient {
         int end = value.length();
         while (end > 0 && value.charAt(end - 1) == '/') end--;
         return end == value.length() ? value : value.substring(0, end);
-    }
-
-    private static boolean isCloudflareWorkersHostname(String host) {
-        if (host == null) return false;
-        String[] labels = host.toLowerCase(java.util.Locale.ROOT).split("\\.", -1);
-        return labels.length == 4
-                && isDnsLabel(labels[0])
-                && isDnsLabel(labels[1])
-                && "workers".equals(labels[2])
-                && "dev".equals(labels[3]);
-    }
-
-    private static boolean isDnsLabel(String label) {
-        return label != null && label.matches("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?");
     }
 
     private static boolean isDnsHostname(String host) {

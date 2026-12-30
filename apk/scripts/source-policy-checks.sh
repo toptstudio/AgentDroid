@@ -40,20 +40,23 @@ if ! grep -q '"/user/tokens/verify"' "$CLOUDFLARE_PROVISIONER"; then
     echo 'Cloudflare deployment must verify the API token before provisioning resources.' >&2
     exit 1
 fi
-if ! grep -q 'verifyAccess(account, token, listener)' "$CLOUDFLARE_PROVISIONER"; then
-    echo 'Cloudflare deployment must run read-only account and permission checks before provisioning.' >&2
+if ! grep -q 'verifyAccess(account, token, hostname, listener)' "$CLOUDFLARE_PROVISIONER"; then
+    echo 'Cloudflare deployment must verify the active website zone for its selected custom hostname.' >&2
     exit 1
 fi
-if ! grep -q 'enableWorkerSubdomain(account, name, token)' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq '"/accounts/" + account + "/workers/scripts/" + workerName + "/subdomain"' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq 'settings.put("enabled", true)' "$CLOUDFLARE_PROVISIONER"; then
-    echo 'Cloudflare deployment must explicitly enable the uploaded Worker on its workers.dev URL.' >&2
+if ! grep -q 'resolveManagedZone(account, hostname, token)' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -q 'attachWorkerDomain(account, name, hostname, token)' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq '"/accounts/" + account + "/workers/domains"' "$CLOUDFLARE_PROVISIONER"; then
+    echo 'Automatic hosting must attach the selected custom hostname to the Worker in an account-owned zone.' >&2
     exit 1
 fi
-if ! grep -q 'awaitWorkerHealth(baseUrl, listener)' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -q 'TimeUnit.SECONDS.toNanos(120L)' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -q 'isWorkersDevRoutePending(error)' "$CLOUDFLARE_PROVISIONER"; then
-    echo 'Cloudflare deployment must retry transient Error 1042 route propagation for up to two minutes.' >&2
+if grep -Fq '"/accounts/" + account + "/workers/subdomain"' "$CLOUDFLARE_PROVISIONER" \
+        || grep -Fq '"/accounts/" + account + "/workers/scripts/" + workerName + "/subdomain"' "$CLOUDFLARE_PROVISIONER"; then
+    echo 'Automatic hosting must not create or modify a workers.dev subdomain.' >&2
+    exit 1
+fi
+if ! grep -q 'awaitCustomDomainHealth(baseUrl, listener)' "$CLOUDFLARE_PROVISIONER"; then
+    echo 'Custom-domain hosting must verify the HTTPS endpoint.' >&2
     exit 1
 fi
 if grep -Fq '"type", "browser_rendering"' "$CLOUDFLARE_PROVISIONER" \
@@ -113,8 +116,14 @@ if ! grep -q 'WebView returned no page snapshot' "$PAGE_INSPECTOR"; then
     echo 'Page inspection must safely handle null JavaScript evaluation results.' >&2
     exit 1
 fi
-if ! grep -q 'isCloudflareWorkersHostname(host)' "$SIGNAL_CLIENT"; then
-    echo 'Signal bridge URLs must be restricted to the pinned Cloudflare Workers domain.' >&2
+if ! grep -q 'forSignalHostname(host)' "$SIGNAL_CLIENT" \
+        || ! grep -q 'forSignalHostname(String hostname)' "$APK_ROOT/src/studio/topt/agentdroid/bridge/CloudflareTlsPins.java"; then
+    echo 'Signal bridge custom domains must retain Cloudflare edge CA certificate pinning.' >&2
+    exit 1
+fi
+if ! grep -q 'cloudflareCustomHostname' "$SIGNAL_SETTINGS" \
+        || ! grep -q 'normalizeCustomHostname' "$SIGNAL_SETTINGS"; then
+    echo 'Automatic Cloudflare hosting must require and validate an explicit custom hostname.' >&2
     exit 1
 fi
 if ! grep -q 'android:networkSecurityConfig="@xml/network_security_config"' "$APK_ROOT/AndroidManifest.xml" \

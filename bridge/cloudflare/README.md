@@ -8,28 +8,31 @@ AgentDroid supports two deployment paths. **The recommended path is automatic se
 
 ### Automatic deployment from Android (recommended)
 
-You need a Cloudflare account, its 32-character Account ID and a scoped Cloudflare API Token. Create the token for the target account with:
+You need a Cloudflare account, its 32-character Account ID, an **active website zone** already listed in Cloudflare Websites, a hostname inside that zone (for example, `signal.example.com`), and a scoped Cloudflare API Token. Create the token for the target account/zone with:
 
-- **D1: Write**
-- **Workers Scripts: Write**
+- **Account — D1: Write**
+- **Account — Workers Scripts: Write**
+- **Zone — Zone Read**
 
 Do not use a Global API Key. Browser Run - Edit is not required because the Worker uses the Browser Run binding. Cloudflare's current API accepts Bearer tokens for both D1 database operations and Worker script upload. See [D1 database creation](https://developers.cloudflare.com/api/d1/methods/create/) and [Worker upload permissions](https://developers.cloudflare.com/api/workers/legacy/scripts/methods/update/).
 
 In AgentDroid, open **Signal settings → Automatic Cloud Hosting**:
 
-1. Enter the Cloudflare Account ID and paste the scoped API Token.
-2. Optionally tap **Verify Cloudflare access**. This check is read-only; the Host button performs the same verification itself.
-3. Tap **Host AgentDroid on Cloudflare** and confirm the deployment.
+1. Enter a custom hostname that belongs to an active Cloudflare zone in this account, such as `signal.example.com`.
+2. Enter the Cloudflare Account ID and paste the scoped API Token.
+3. Optionally tap **Verify Cloudflare access**. This read-only check confirms the hostname belongs to an active zone in this account; the Host button repeats the checks.
+4. Tap **Host AgentDroid on Cloudflare** and confirm the deployment.
 
-The Android app then performs the provisioning directly through the Cloudflare HTTPS API:
+The Android app provisions directly through the Cloudflare HTTPS API:
 
-1. Creates or reuses the app's D1 database.
-2. Applies the five SQL migration files bundled in the APK and checks the required tables.
+1. Confirms that the selected hostname is covered by an active website zone in the selected account.
+2. Creates or reuses the app's D1 database and applies its bundled SQL migrations.
 3. Generates a cryptographically random `SETUP_CODE`.
-4. Creates or reuses the account's `workers.dev` subdomain.
-5. Uploads the bundled Worker with its D1 binding, Browser Run binding and `SETUP_CODE` secret binding.
-6. Calls `/api/health` to verify the Worker, schema and secret.
-7. Saves the Worker URL, stores the control credential encrypted and pairs this phone automatically.
+4. Uploads the Worker with its D1 binding, Browser Run binding and `SETUP_CODE` secret binding.
+5. Attaches the hostname through Cloudflare's Workers Domains API. Cloudflare creates the DNS record and issues the HTTPS certificate.
+6. Checks `/api/health`, then saves the custom-domain URL and pairs this phone.
+
+AgentDroid does **not** create, enable, disable or otherwise modify a `workers.dev` route. Any existing workers.dev address is left untouched. It remains optional and can be enabled or disabled separately in Cloudflare.
 
 No computer, Node.js, npm installation, Wrangler login, manual database ID edit, `openssl`, `wrangler secret put` or separate `wrangler deploy` command is required. After successful access verification, the Account ID and API token are saved on this phone using Android Keystore-backed AES-GCM encryption. They are not stored as plaintext preferences or sent to the Worker; revoke the Cloudflare token at any time to invalidate the saved credential.
 
@@ -49,7 +52,7 @@ The app finds the zone, reads its current Bot Management configuration, updates 
 
 This is a zone-level preference, not a universal bypass. Other WAF/custom rules, rate limits, authentication requirements, origin controls and the website itself can still deny access. The setting cannot authorize crawlers on domains that are not in the user's Cloudflare account.
 
-**Do not enter a `workers.dev` address into this action.** A `workers.dev` hostname is served through Cloudflare's shared managed zone; it is not a zone in the account's Cloudflare Websites list, so the Zone Bot Management API cannot change its AI crawler policy. Cloudflare also enforces Browser Integrity Check on `workers.dev` hostnames and does not let individual Worker owners disable it. Automated clients should send a descriptive `User-Agent`. For more control, serve the Worker on a custom domain in a zone you own and create any required narrow security exception there. This AI Website Access button changes zone AI policies; it does not configure Worker routing or Browser Integrity Check.
+**Custom domains are the primary AgentDroid hosting address.** A workers.dev hostname is served through Cloudflare's shared managed zone, not a website zone in your account. Cloudflare recommends custom domains/routes for production Workers and supports disabling the separate workers.dev route. AgentDroid's automatic host flow uses the hostname you enter and does not touch workers.dev. Keep that address only as a separate optional test endpoint when you choose to enable it in Cloudflare. The AI Website Access button is a separate zone-level feature and cannot configure the shared workers.dev zone.
 
 ### Manual deployment (optional)
 
@@ -65,10 +68,12 @@ npx wrangler d1 create agentdroid-signal
 npx wrangler d1 migrations apply agentdroid-signal --remote
 openssl rand -hex 32
 npx wrangler secret put SETUP_CODE
+# Add your custom hostname as a Wrangler custom-domain route before deploying.
+# workers_dev remains disabled unless you explicitly enable it.
 npx wrangler deploy
 ```
 
-After manual deployment, paste the Worker URL into AgentDroid > Signal settings, tap **Test Worker connection**, enter the exact `SETUP_CODE` you uploaded, generate or enter exactly 12 decimal digits and tap **Pair**.
+After manual deployment, paste the custom-domain Worker URL into AgentDroid > Signal settings, tap **Test Worker connection**, enter the exact `SETUP_CODE` you uploaded, generate or enter exactly 12 decimal digits and tap **Pair**.
 
 The `SETUP_CODE` is not the 12-digit control code or the 20-digit approval challenge. Never share `SETUP_CODE` with ChatGPT. When pairing succeeds, the app stores the 12-digit control code and a fresh 256-bit device token encrypted using Android Keystore. D1 stores a server-keyed HMAC digest of the control code, a SHA-256 digest of the device token and a limited handset profile (manufacturer/model, Android release/API level and app version). No serial, IMEI or Android ID is collected.
 

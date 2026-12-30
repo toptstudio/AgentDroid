@@ -74,10 +74,11 @@ public final class CloudflareProvisioner {
         return "agentdroid-" + randomHex(6);
     }
 
-    public static void verifyAccess(String accountId, String apiToken,
+    public static void verifyAccess(String accountId, String apiToken, String workerHostname,
                                     ProgressListener listener) throws Exception {
         String account = normalizeAccountId(accountId);
         String token = normalizeApiToken(apiToken);
+        String hostname = normalizeCustomHostname(workerHostname);
 
         progress(listener, "Verifying your Cloudflare API token…");
         JSONObject verification = apiJson("GET", "/user/tokens/verify", token, null);
@@ -99,14 +100,15 @@ public final class CloudflareProvisioner {
         progress(listener, "Checking D1 access…");
         apiJson("GET", "/accounts/" + account + "/d1/database?per_page=1&page=1", token, null);
 
-        progress(listener, "Checking Workers access…");
-        try {
-            apiJson("GET", "/accounts/" + account + "/workers/subdomain", token, null);
-        } catch (CloudflareApiException error) {
-            if (error.status != 404) throw error;
+        progress(listener, "Finding the active Cloudflare website zone for " + hostname + "…");
+        JSONObject zone = resolveManagedZone(account, hostname, token);
+        if (zone == null) {
+            throw new IllegalStateException("The hostname " + hostname
+                    + " is not covered by an active Cloudflare website zone in this account. Add and activate its root domain in Cloudflare Websites, then try again.");
         }
+        progress(listener, "Cloudflare access verified for " + hostname
+                + " in zone " + zone.optString("name", "") + ".");
     }
-
 
     public static String enableAiCrawling(String domain, String apiToken,
                                           ProgressListener listener) throws Exception {
@@ -268,11 +270,58 @@ public final class CloudflareProvisioner {
         return domain;
     }
 
+    public static String normalizeCustomHostname(String value) throws Exception {
+        String input = value == null ? "" : value.trim();
+        if (input.isEmpty() || input.length() > 2048) {
+            throw new IllegalArgumentException("Enter a custom hostname in a Cloudflare website zone you own, such as signal.example.com.");
+        }
+        if (input.regionMatches(true, 0, "https://", 0, 8)) {
+            URL url = new URL(input);
+            if (url.getUserInfo() != null || url.getHost() == null || url.getHost().isEmpty()
+                    || (url.getPort() != -1 && url.getPort() != 443)
+                    || (url.getPath() != null && !url.getPath().isEmpty() && !"/".equals(url.getPath()))
+                    || url.getQuery() != null || url.getRef() != null) {
+                throw new IllegalArgumentException("Enter only a custom hostname or its HTTPS origin, without paths, ports or credentials.");
+            }
+            input = url.getHost();
+        } else if (input.contains("://") || input.indexOf('/') >= 0
+                || input.indexOf(':') >= 0 || input.indexOf('@') >= 0
+                || input.indexOf('?') >= 0 || input.indexOf('#') >= 0) {
+            throw new IllegalArgumentException("Enter only a custom hostname, such as signal.example.com.");
+        }
+        if (input.endsWith(".")) input = input.substring(0, input.length() - 1);
+        String hostname;
+        try {
+            hostname = IDN.toASCII(input, IDN.USE_STD3_ASCII_RULES)
+                    .toLowerCase(java.util.Locale.ROOT);
+        } catch (IllegalArgumentException invalidDomain) {
+            throw new IllegalArgumentException("The custom hostname is not valid.");
+        }
+        if (hostname.length() > 253 || hostname.indexOf('.') < 1
+                || hostname.matches("[0-9.]+")
+                || "workers.dev".equals(hostname) || hostname.endsWith(".workers.dev")) {
+            throw new IllegalArgumentException("Use a hostname in a Cloudflare website zone you own, not an IP address or a workers.dev address.");
+        }
+        String[] labels = hostname.split("\\.", -1);
+        if (labels.length < 2 || labels[labels.length - 1].length() < 2) {
+            throw new IllegalArgumentException("Enter a valid custom hostname such as signal.example.com.");
+        }
+        for (String label : labels) {
+            if (label.isEmpty() || label.length() > 63
+                    || !label.matches("[a-z0-9](?:[a-z0-9-]*[a-z0-9])?")) {
+                throw new IllegalArgumentException("The custom hostname contains an invalid name segment.");
+            }
+        }
+        return hostname;
+    }
+
     public static Deployment deploy(Context context, String accountId, String apiToken,
-                                    String workerName, ProgressListener listener) throws Exception {
+                                    String workerName, String workerHostname,
+                                    ProgressListener listener) throws Exception {
         String account = normalizeAccountId(accountId);
         String token = normalizeApiToken(apiToken);
-        verifyAccess(account, token, listener);
+        String hostname = normalizeCustomHostname(workerHostname);
+        verifyAccess(account, token, hostname, listener);
         try {
             BridgeCredentialStore.saveCloudflareCredentials(context, account, token);
         } catch (Exception storageError) {
@@ -301,79 +350,86 @@ public final class CloudflareProvisioner {
         progress(listener, "Applying the AgentDroid database migrations…");
         applyMigrations(context, account, databaseId, token);
 
-        progress(listener, "Preparing your Cloudflare workers.dev address…");
-        String subdomain = getOrCreateSubdomain(account, token);
-        String baseUrl = "https://" + name + "." + subdomain + ".workers.dev";
-
         progress(listener, "Uploading the AgentDroid Signal Worker…");
         uploadWorker(context, account, name, databaseId, setupCode, token);
 
-        progress(listener, "Enabling the Worker on its workers.dev URL…");
-        enableWorkerSubdomain(account, name, token);
+        progress(listener, "Attaching " + hostname + " as the Worker custom domain…");
+        attachWorkerDomain(account, name, hostname, token);
 
-        progress(listener, "Waiting for the workers.dev URL and checking D1…");
-        JSONObject health = awaitWorkerHealth(baseUrl, listener);
+        String baseUrl = "https://" + hostname;
+        progress(listener, "Checking the custom-domain HTTPS endpoint and D1…");
+        JSONObject health = awaitCustomDomainHealth(baseUrl, listener);
         if (!"ready".equals(health.optString("database"))
                 || !"ready".equals(health.optString("schema"))
                 || !"configured".equals(health.optString("pairing_secret"))) {
-            throw new IllegalStateException("The Worker was uploaded, but its health check is not ready. Check the D1 schema and Browser Run setup in Cloudflare.");
+            throw new IllegalStateException("The Worker was uploaded, but its custom-domain health check is not ready. Check the D1 schema and Browser Run setup in Cloudflare.");
         }
 
         BridgeCredentialStore.saveCloudflareWorkerName(context, name);
-
         return new Deployment(name, databaseName, databaseId, baseUrl, setupCode);
     }
 
-    private static void enableWorkerSubdomain(String account, String workerName,
-                                               String token) throws Exception {
-        JSONObject settings = new JSONObject();
-        settings.put("enabled", true);
-        settings.put("previews_enabled", false);
-        JSONObject response = apiJson("POST",
-                "/accounts/" + account + "/workers/scripts/" + workerName + "/subdomain",
-                token, settings);
+    private static void attachWorkerDomain(String account, String workerName,
+                                           String hostname, String token) throws Exception {
+        JSONObject zone = resolveManagedZone(account, hostname, token);
+        if (zone == null) {
+            throw new IllegalStateException("The custom hostname is not covered by an active Cloudflare zone in this account.");
+        }
+        JSONObject domain = new JSONObject();
+        domain.put("hostname", hostname);
+        domain.put("service", workerName);
+        domain.put("zone_id", zone.optString("id", ""));
+        domain.put("zone_name", zone.optString("name", ""));
+        domain.put("enabled", true);
+        domain.put("previews_enabled", false);
+        JSONObject response = apiJson("PUT",
+                "/accounts/" + account + "/workers/domains", token, domain);
         JSONObject result = response.optJSONObject("result");
-        if (result == null || !result.optBoolean("enabled")) {
-            throw new IllegalStateException("Cloudflare accepted the Worker upload but did not enable its workers.dev URL. Check that workers.dev is enabled for this account and that the API token has Workers Scripts: Write permission.");
+        if (result == null || !hostname.equalsIgnoreCase(result.optString("hostname", ""))
+                || !workerName.equals(result.optString("service", ""))) {
+            throw new IllegalStateException("Cloudflare did not confirm that " + hostname
+                    + " is attached to the AgentDroid Worker.");
         }
     }
 
-    private static JSONObject awaitWorkerHealth(String baseUrl,
-                                                ProgressListener listener) throws Exception {
+    private static JSONObject awaitCustomDomainHealth(String baseUrl,
+                                                       ProgressListener listener) throws Exception {
         final long timeoutNanos = TimeUnit.SECONDS.toNanos(120L);
         final long deadline = System.nanoTime() + timeoutNanos;
         long delaySeconds = 2L;
-        Exception lastRouteError = null;
-
+        Exception lastError = null;
         while (true) {
             try {
                 return SignalBridgeClient.checkHealth(baseUrl);
             } catch (Exception error) {
-                if (!isWorkersDevRoutePending(error)) throw error;
-                lastRouteError = error;
-
+                if (!isCustomDomainRoutePending(error)) throw error;
+                lastError = error;
                 long remainingNanos = deadline - System.nanoTime();
                 if (remainingNanos <= 0L) break;
-
-                progress(listener, "Cloudflare enabled the Worker URL. Waiting for route propagation…");
+                progress(listener, "Cloudflare attached the custom domain. Waiting for DNS and its HTTPS certificate to become ready…");
                 long remainingMillis = TimeUnit.NANOSECONDS.toMillis(remainingNanos);
                 Thread.sleep(Math.min(TimeUnit.SECONDS.toMillis(delaySeconds), remainingMillis));
                 delaySeconds = Math.min(delaySeconds * 2L, 10L);
             }
         }
-
-        throw new IllegalStateException("Cloudflare enabled the Worker, but its workers.dev URL still returned Error 1042 after 120 seconds. Confirm the account's workers.dev subdomain is active, then retry hosting.",
-                lastRouteError);
+        throw new IllegalStateException("Cloudflare attached the custom domain, but its HTTPS health endpoint did not become ready within 120 seconds. Check the active zone, DNS and edge certificate, then retry.", lastError);
     }
 
-    private static boolean isWorkersDevRoutePending(Throwable error) {
+    private static boolean isCustomDomainRoutePending(Throwable error) {
         for (Throwable current = error; current != null; current = current.getCause()) {
             String message = current.getMessage();
             if (message == null) continue;
             String normalized = message.toLowerCase(java.util.Locale.ROOT);
-            if (normalized.contains("1042")
-                    || normalized.contains("no workers script was found")
-                    || normalized.contains("no worker serves a workers.dev url")) {
+            if (normalized.contains("unknownhost") || normalized.contains("sslhandshake")
+                    || normalized.contains("connection reset") || normalized.contains("failed to connect")
+                    || normalized.contains("timed out") || normalized.contains("sockettimeout")
+                    || normalized.contains("error 1016") || normalized.contains("error 522")
+                    || normalized.contains("error 525") || normalized.contains("error 526")
+                    || normalized.contains("http 502") || normalized.contains("http 503")
+                    || normalized.contains("http 520") || normalized.contains("http 521")
+                    || normalized.contains("http 522") || normalized.contains("http 523")
+                    || normalized.contains("http 524") || normalized.contains("http 525")
+                    || normalized.contains("http 526")) {
                 return true;
             }
         }
@@ -460,26 +516,32 @@ public final class CloudflareProvisioner {
         }
     }
 
-    private static String getOrCreateSubdomain(String account, String token) throws Exception {
-        try {
-            JSONObject response = apiJson("GET", "/accounts/" + account + "/workers/subdomain", token, null);
-            String subdomain = response.optJSONObject("result") == null ? "" :
-                    response.optJSONObject("result").optString("subdomain", "");
-            if (isValidSubdomain(subdomain)) return subdomain;
-        } catch (CloudflareApiException error) {
-            if (error.status != 404) throw error;
+    private static JSONObject resolveManagedZone(String account, String hostname,
+                                                 String token) throws Exception {
+        String[] labels = hostname.split("\\.", -1);
+        for (int start = 0; start < labels.length - 1; start++) {
+            StringBuilder zoneName = new StringBuilder();
+            for (int i = start; i < labels.length; i++) {
+                if (zoneName.length() > 0) zoneName.append('.');
+                zoneName.append(labels[i]);
+            }
+            String candidate = zoneName.toString();
+            JSONObject response = apiJson("GET",
+                    "/zones?name=" + candidate + "&account.id=" + account + "&status=active&per_page=50&page=1",
+                    token, null);
+            JSONArray zones = response.optJSONArray("result");
+            if (zones == null) continue;
+            for (int i = 0; i < zones.length(); i++) {
+                JSONObject zone = zones.optJSONObject(i);
+                if (zone == null || !candidate.equalsIgnoreCase(zone.optString("name", ""))) continue;
+                if (!"active".equalsIgnoreCase(zone.optString("status", ""))) continue;
+                if (zone.optString("id", "").isEmpty()) {
+                    throw new IllegalStateException("Cloudflare found the zone but did not return its zone ID.");
+                }
+                return zone;
+            }
         }
-
-        String candidate = "agentdroid-" + randomHex(5);
-        JSONObject body = new JSONObject();
-        body.put("subdomain", candidate);
-        JSONObject created = apiJson("PUT", "/accounts/" + account + "/workers/subdomain", token, body);
-        String subdomain = created.optJSONObject("result") == null ? "" :
-                created.optJSONObject("result").optString("subdomain", "");
-        if (!isValidSubdomain(subdomain)) {
-            throw new IllegalStateException("Cloudflare did not return a valid workers.dev subdomain.");
-        }
-        return subdomain;
+        return null;
     }
 
     private static void uploadWorker(Context context, String account, String workerName,
@@ -568,7 +630,7 @@ public final class CloudflareProvisioner {
         if (status == 401) {
             message = "Cloudflare rejected the API token (HTTP 401). Use an active API Token, not a Global API Key. Paste the full token and check that it has not expired or been restricted to a different client IP.";
         } else if (status == 403) {
-            message = "Cloudflare authenticated the token but denied this operation (HTTP 403). For hosting, check D1: Write and Workers Scripts: Write. For AI crawler access, add Zone Read, Bot Management Read and Bot Management Write for the target zone. Your Cloudflare user must also have access to the account.";
+            message = "Cloudflare authenticated the token but denied this operation (HTTP 403). For custom-domain hosting, check D1: Write, Workers Scripts: Write and Zone Read for the target website zone. For AI crawler settings, additionally grant Bot Management Read and Bot Management Write. Your Cloudflare user must also have access to the account.";
         } else if (status == 404) {
             message = "Cloudflare could not find the requested account or resource (HTTP 404). Check the Account ID and confirm the resource exists.";
         } else {
@@ -633,10 +695,6 @@ public final class CloudflareProvisioner {
             throw new IllegalArgumentException("Invalid AgentDroid Worker name.");
         }
         return name;
-    }
-
-    private static boolean isValidSubdomain(String value) {
-        return value != null && value.matches("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?");
     }
 
     private static String randomHex(int bytes) {

@@ -53,6 +53,7 @@ public final class SignalSettingsActivity extends Activity {
     private Button testWorkerButton;
     private TextView workerStatus;
     private EditText cloudflareAccountId;
+    private EditText cloudflareCustomHostname;
     private EditText cloudflareApiToken;
     private ImageButton cloudflareAccountUnlockButton;
     private ImageButton cloudflareTokenUnlockButton;
@@ -115,9 +116,18 @@ public final class SignalSettingsActivity extends Activity {
 
         LinearLayout hostingCard = card(root);
         hostingCard.addView(sectionHeading("AUTOMATIC CLOUD HOSTING"));
-        TextView hostingNote = text("Automatic setup runs entirely on this phone. Enter your Cloudflare Account ID and a scoped API token, then tap Host AgentDroid on Cloudflare. AgentDroid creates or reuses D1, applies all bundled migrations, generates the private setup secret, uploads the Worker and pairs this phone. No computer, terminal, Node.js, npm or Wrangler login is required.");
+        TextView hostingNote = text("A custom hostname in an active Cloudflare Websites zone is required. AgentDroid deploys directly to that hostname. It does not create, enable, disable or modify a workers.dev route; that address remains optional and can be managed separately in Cloudflare.");
         hostingNote.setTextColor(secondary);
         hostingCard.addView(hostingNote);
+
+        hostingCard.addView(label("Custom hostname for AgentDroid"));
+        cloudflareCustomHostname = field("signal.example.com", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        cloudflareCustomHostname.setSingleLine(true);
+        hostingCard.addView(cloudflareCustomHostname, matchWrap());
+        TextView hostnameNote = text("Use a hostname inside an active zone already listed in Cloudflare Websites, such as signal.example.com. Cloudflare creates its DNS record and HTTPS certificate. Do not enter a workers.dev address here.");
+        hostnameNote.setTextColor(secondary);
+        hostnameNote.setTextSize(12);
+        hostingCard.addView(hostnameNote);
 
         hostingCard.addView(label("Cloudflare Account ID"));
         cloudflareAccountId = field("32-character Account ID", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -155,7 +165,7 @@ public final class SignalSettingsActivity extends Activity {
         hostingCard.addView(cloudflareHelp, helpParams);
         cloudflareHelp.setOnClickListener(v -> showCloudflareTokenGuide());
 
-        cloudflareDeployStatus = text("Not hosted yet. Enter the Account ID and API token, then tap Host AgentDroid on Cloudflare. The separate Verify button is optional; hosting repeats those checks automatically.");
+        cloudflareDeployStatus = text("Not hosted yet. Enter the custom hostname, Account ID and API token. Verify checks the active zone before any resources are created.");
         cloudflareDeployStatus.setTextColor(secondary);
         cloudflareDeployStatus.setTextSize(12);
         hostingCard.addView(cloudflareDeployStatus);
@@ -194,7 +204,7 @@ public final class SignalSettingsActivity extends Activity {
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         serverCard.addView(baseUrl, matchWrap());
 
-        TextView serverNote = text("For a new setup, use Automatic Cloud Hosting above; AgentDroid fills this URL after deployment. This field is also available for connecting to an existing Worker hosted separately.");
+        TextView serverNote = text("AgentDroid fills this with your selected custom-domain URL after hosting. You can also connect an existing Worker custom domain here. Previously used workers.dev URLs remain accepted for manual or legacy connections.");
         serverNote.setTextColor(secondary);
         serverNote.setTextSize(12);
         serverCard.addView(serverNote);
@@ -390,6 +400,7 @@ public final class SignalSettingsActivity extends Activity {
     private void loadSavedValues() {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         baseUrl.setText(prefs.getString("signal_bridge_url", ""));
+        cloudflareCustomHostname.setText(prefs.getString("signal_cloudflare_custom_hostname", ""));
         String base = SignalBridgeClient.normalizeBaseUrl(baseUrl.getText().toString());
         if (base != null) accessUrl.setText("Private access URL is hidden. Use Copy private URL only when you need the link.");
         try {
@@ -698,7 +709,7 @@ public final class SignalSettingsActivity extends Activity {
                 });
             } catch (Exception error) {
                 final String message = "NOT CONNECTED · " + safeError(error)
-                        + " Check the workers.dev URL, deployment and D1 configuration.";
+                        + " Check the custom-domain HTTPS URL, Worker attachment and D1 configuration.";
                 runOnUiThread(() -> {
                     testWorkerButton.setEnabled(true);
                     workerStatus.setText(message);
@@ -715,17 +726,17 @@ public final class SignalSettingsActivity extends Activity {
     }
 
     private void showCloudflareSetupGuide() {
-        String guide = "You can provision the complete Signal backend from this screen. You do not need to run the terminal commands from the repository README.\n\n"
+        String guide = "AgentDroid automatic hosting requires a custom hostname inside an active Cloudflare Websites zone. You do not need a separate computer or Wrangler installation.\n\n"
                 + "ONE-TIME ACCOUNT ACCESS\n"
-                + "1. Open your Cloudflare dashboard and create an API Token scoped to the account that will host AgentDroid.\n"
-                + "2. Grant D1 Write and Workers Scripts Write. Do not use your Global API Key.\n"
-                + "3. Copy the 32-character Account ID from the Cloudflare account overview.\n\n"
+                + "1. Add and activate your website root domain in Cloudflare Websites.\n"
+                + "2. Create an API Token scoped to that account with Account: D1 Write, Account: Workers Scripts Write and Zone: Zone Read. Do not use your Global API Key.\n"
+                + "3. Choose a hostname inside the zone, such as signal.example.com, and copy the 32-character Account ID.\n\n"
                 + "AUTOMATIC SETUP ON THIS PHONE\n"
-                + "1. Enter the Account ID and paste the API Token in Automatic Cloud Hosting.\n"
+                + "1. Enter the custom hostname, Account ID and API Token in Automatic Cloud Hosting.\n"
                 + "2. Optionally tap Verify Cloudflare access. This is read-only; the Host button also verifies access automatically.\n"
-                + "3. Tap Host AgentDroid on Cloudflare and confirm. AgentDroid creates or reuses its D1 database, applies the five bundled migrations, generates a random SETUP_CODE, uploads the Worker with its D1 and Browser bindings, checks /api/health and pairs this phone.\n\n"
+                + "3. Tap Host AgentDroid on Cloudflare and confirm. AgentDroid creates or reuses its D1 database, applies the bundled migrations, generates a random SETUP_CODE, uploads the Worker, attaches the custom hostname, checks /api/health and pairs this phone. A workers.dev route is not configured or modified.\n\n"
                 + "The API token is used directly with Cloudflare over HTTPS. After successful verification, the Account ID and token are saved in encrypted on-device storage backed by Android Keystore, not as plain app preferences and never in the Worker. The token field is cleared when hosting starts to reduce on-screen exposure; the encrypted setting remains available when you reopen this screen. The app generates and installs SETUP_CODE itself; you do not need to run openssl or wrangler secret put.\n\n"
-                + "Cloudflare may apply account-plan usage limits or charges. Browser Run - Edit is not required because the Worker uses the BROWSER binding. Keep AgentDroid open until the deployment and pairing status reports success.";
+                + "Cloudflare creates the DNS record and HTTPS certificate for your custom hostname. Browser Run - Edit is not required because the Worker uses the BROWSER binding. Keep AgentDroid open until deployment and pairing report success. A separate workers.dev test address can be enabled manually in Cloudflare if you need one.";
 
         new AlertDialog.Builder(this)
                 .setTitle("Automatic Cloudflare setup")
@@ -745,12 +756,16 @@ public final class SignalSettingsActivity extends Activity {
     private void verifyCloudflareAccess() {
         final String account;
         final String token;
+        final String hostname;
         try {
             account = cloudflareCredentialValue(true);
             token = cloudflareCredentialValue(false);
+            hostname = CloudflareProvisioner.normalizeCustomHostname(cloudflareCustomHostname.getText().toString());
+            cloudflareCustomHostname.setText(hostname);
         } catch (Exception error) {
-            cloudflareDeployStatus.setText("Could not read saved Cloudflare credentials. Unlock the fields and enter them again.");
+            cloudflareDeployStatus.setText("Enter a valid custom hostname in an active Cloudflare website zone, Account ID and API token. " + safeError(error));
             cloudflareDeployStatus.setTextColor(colorError());
+            cloudflareCustomHostname.setError("Enter a custom hostname such as signal.example.com.");
             return;
         }
         if (!account.matches("(?i)[a-f0-9]{32}")) {
@@ -766,12 +781,12 @@ public final class SignalSettingsActivity extends Activity {
 
         verifyCloudflareButton.setEnabled(false);
         deployCloudflareButton.setEnabled(false);
-        cloudflareDeployStatus.setText("Running read-only Cloudflare token and account checks…");
+        cloudflareDeployStatus.setText("Checking the Cloudflare token, account, D1 and custom-domain zone…");
         cloudflareDeployStatus.setTextColor(colorTextSecondary());
 
         executor.execute(() -> {
             try {
-                CloudflareProvisioner.verifyAccess(account, token, message ->
+                CloudflareProvisioner.verifyAccess(account, token, hostname, message ->
                         runOnUiThread(() -> cloudflareDeployStatus.setText(message)));
                 try {
                     BridgeCredentialStore.saveCloudflareCredentials(this, account, token);
@@ -783,10 +798,13 @@ public final class SignalSettingsActivity extends Activity {
                     });
                     return;
                 }
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putString("signal_cloudflare_custom_hostname", hostname).apply();
                 runOnUiThread(() -> {
                     setCloudflareCredentialState(true, true, true);
                     setCloudflareCredentialState(false, true, true);
-                    cloudflareDeployStatus.setText("ACCESS VERIFIED AND SAVED · The token is active and the selected account, D1 and Workers checks passed. Both credentials remain encrypted on this phone and are hidden from the fields.");
+                    cloudflareDeployStatus.setText("ACCESS VERIFIED AND SAVED · The token is active, D1 is accessible, and "
+                            + hostname + " belongs to an active zone in this account. Credentials remain encrypted on this phone.");
                     cloudflareDeployStatus.setTextColor(colorAccent());
                 });
             } catch (Exception error) {
@@ -808,12 +826,16 @@ public final class SignalSettingsActivity extends Activity {
     private void confirmCloudflareDeployment() {
         final String account;
         final String token;
+        final String hostname;
         try {
             account = cloudflareCredentialValue(true);
             token = cloudflareCredentialValue(false);
+            hostname = CloudflareProvisioner.normalizeCustomHostname(cloudflareCustomHostname.getText().toString());
+            cloudflareCustomHostname.setText(hostname);
         } catch (Exception error) {
-            cloudflareDeployStatus.setText("Could not read saved Cloudflare credentials. Unlock the fields and enter them again.");
+            cloudflareDeployStatus.setText("Enter a valid custom hostname in an active Cloudflare website zone, Account ID and API token. " + safeError(error));
             cloudflareDeployStatus.setTextColor(colorError());
+            cloudflareCustomHostname.setError("Enter a custom hostname such as signal.example.com.");
             return;
         }
         if (!account.matches("(?i)[a-f0-9]{32}")) {
@@ -828,25 +850,26 @@ public final class SignalSettingsActivity extends Activity {
         }
 
         new AlertDialog.Builder(this)
-                .setTitle("Create Cloudflare resources?")
-                .setMessage("AgentDroid will create or reuse a D1 database, apply its five migrations and upload a Signal Worker into your Cloudflare account. Cloudflare usage limits and charges depend on your account plan. After verification, the Account ID and API token are saved encrypted on this phone and are never uploaded to the Worker.")
+                .setTitle("Host on your custom domain?")
+                .setMessage("AgentDroid will create or reuse a D1 database, upload the Signal Worker and attach "
+                        + hostname + " as its custom domain. The hostname must belong to an active Cloudflare Websites zone in this account. Cloudflare creates the DNS record and HTTPS certificate. AgentDroid will not create, enable, disable or modify any workers.dev route. Any separate workers.dev address is optional and remains untouched.")
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Continue", (dialog, which) -> deployToCloudflare(account, token))
+                .setPositiveButton("Continue", (dialog, which) -> deployToCloudflare(account, token, hostname))
                 .show();
     }
 
     private void showCloudflareTokenGuide() {
         String guide = "Create a scoped Cloudflare API Token (not a Global API Key) for the account that will host AgentDroid. Select only the account and zones that AgentDroid should manage.\n\n"
-                + "REQUIRED FOR AUTOMATIC HOSTING\n"
+                + "REQUIRED FOR AUTOMATIC CUSTOM-DOMAIN HOSTING\n"
                 + "• Account: D1: Write\n"
-                + "• Account: Workers Scripts: Write\n\n"
+                + "• Account: Workers Scripts: Write\n"
+                + "• Zone: Zone Read\n\n"
                 + "OPTIONAL — REQUIRED ONLY FOR THE AI WEBSITE ACCESS BUTTON\n"
-                + "• Zone: Zone Read\n"
                 + "• Zone: Bot Management Read\n"
                 + "• Zone: Bot Management Write\n\n"
-                + "The AI access button uses these additional zone permissions to find the root domain, read its current Bot Management configuration, allow AI assistant/agent and AI search traffic, and verify the result. It preserves AI model-training preferences and unrelated security settings. Scope the three optional permissions to the specific zone you intend to change.\n\n"
+                + "Custom-domain hosting uses Zone Read to find the active website zone and Workers Scripts: Write to attach the hostname to the Worker. Cloudflare provisions DNS and the HTTPS certificate. AgentDroid leaves workers.dev untouched. The AI access button additionally uses Bot Management permissions to update AI crawler preferences for a selected website zone. It preserves AI model-training preferences and unrelated security settings.\n\n"
                 + "Browser Run - Edit is not required. AgentDroid uploads a Worker with the BROWSER binding, and that Worker uses the binding at runtime instead of calling the Browser Run REST API directly.\n\n"
-                + "Copy the 32-character Account ID from the Cloudflare account overview. Paste the Account ID and the complete token here, then tap Verify Cloudflare access. That check verifies hosting access; the AI access button separately checks the additional zone permissions when used.\n\n"
+                + "Copy the 32-character Account ID from the Cloudflare account overview. Enter your custom hostname, the Account ID and the complete token, then tap Verify Cloudflare access. Verification checks that hostname's active zone; the AI access button separately checks its Bot Management permissions when used.\n\n"
                 + "The token is sent directly to api.cloudflare.com over HTTPS. After successful verification, the Account ID and token are encrypted on this phone using Android Keystore-backed AES-GCM; they are not stored as plaintext preferences and are never uploaded to your Worker. Revoke the token in Cloudflare whenever you want to invalidate the app's access.";
 
         new AlertDialog.Builder(this)
@@ -961,7 +984,7 @@ public final class SignalSettingsActivity extends Activity {
         });
     }
 
-    private void deployToCloudflare(String account, String token) {
+    private void deployToCloudflare(String account, String token, String hostname) {
         try {
             BridgeCredentialStore.saveCloudflareCredentials(this, account, token);
             setCloudflareCredentialState(true, true, true);
@@ -979,6 +1002,7 @@ public final class SignalSettingsActivity extends Activity {
         }
         final String control = code;
         final String apiToken = token;
+        final String customHostname = hostname;
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         final String chosenWorkerName;
         try {
@@ -1002,6 +1026,8 @@ public final class SignalSettingsActivity extends Activity {
             cloudflareDeployStatus.setTextColor(colorError());
             return;
         }
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString("signal_cloudflare_custom_hostname", customHostname).apply();
         cloudflareAccountId.setText("");
         cloudflareApiToken.setText("");
         setCloudflareCredentialState(true, true, true);
@@ -1017,7 +1043,7 @@ public final class SignalSettingsActivity extends Activity {
             CloudflareProvisioner.Deployment deployment = null;
             try {
                 deployment = CloudflareProvisioner.deploy(this, account, apiToken, chosenWorkerName,
-                        message -> runOnUiThread(() -> {
+                        customHostname, message -> runOnUiThread(() -> {
                             if (cloudflareDeployStatus != null) cloudflareDeployStatus.setText(message);
                         }));
 
@@ -1058,7 +1084,7 @@ public final class SignalSettingsActivity extends Activity {
                     setupCode.setText("");
                     accessUrl.setText("Private access URL is hidden. Use Copy private URL only when you need the link.");
                     status.setText("PAIRED · Cloudflare Worker · D1 database · device token encrypted on this phone.");
-                    cloudflareDeployStatus.setText("HOSTED AND CONNECTED · " + deployed.baseUrl
+                    cloudflareDeployStatus.setText("HOSTED AND CONNECTED · Custom domain: " + deployed.baseUrl
                             + "\nDatabase: " + deployed.databaseName
                             + "\nWorker: " + deployed.workerName);
                     Toast.makeText(this, "AgentDroid is now hosted on your Cloudflare account and this phone is paired.", Toast.LENGTH_LONG).show();
