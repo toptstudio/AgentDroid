@@ -124,7 +124,6 @@ public final class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         darkTheme = AppAppearance.isDark(this);
         setTheme(darkTheme ? R.style.AppThemeDark : R.style.AppThemeLight);
-        configureSystemBars();
         buildInterface();
         configureBrowser();
         updateReadinessIndicator("Browser starting");
@@ -158,33 +157,47 @@ public final class MainActivity extends Activity {
         LinearLayout brandBar = new LinearLayout(this);
         brandBar.setOrientation(LinearLayout.HORIZONTAL);
         brandBar.setGravity(Gravity.CENTER_VERTICAL);
-        brandBar.setPadding(dp(12), dp(6), dp(8), dp(6));
-        brandBar.setBackgroundColor(Color.rgb(16, 24, 39));
+        brandBar.setPadding(dp(16), dp(7), dp(12), dp(7));
+        brandBar.setBackgroundColor(colorSurface());
+
         LinearLayout brandIdentity = new LinearLayout(this);
-        brandIdentity.setOrientation(LinearLayout.HORIZONTAL);
+        brandIdentity.setOrientation(LinearLayout.VERTICAL);
         brandIdentity.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout brandTitleRow = new LinearLayout(this);
+        brandTitleRow.setOrientation(LinearLayout.HORIZONTAL);
+        brandTitleRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView brand = new TextView(this);
-        brand.setText("AGENTDROID");
-        brand.setTextColor(Color.WHITE);
-        brand.setTextSize(16);
+        brand.setText("AgentDroid");
+        brand.setTextColor(colorTextPrimary());
+        brand.setTextSize(17);
         brand.setIncludeFontPadding(false);
-        brand.setGravity(Gravity.CENTER_VERTICAL);
         brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        brandIdentity.addView(brand, new LinearLayout.LayoutParams(
+        brandTitleRow.addView(brand, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         readinessDot = new ImageView(this);
         readinessDot.setImageResource(R.drawable.ic_status_not_ready);
         readinessDot.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        readinessDot.setContentDescription("Not ready");
+        readinessDot.setContentDescription("Browser starting");
         LinearLayout.LayoutParams readinessParams = new LinearLayout.LayoutParams(dp(10), dp(10));
         readinessParams.leftMargin = dp(8);
-        brandIdentity.addView(readinessDot, readinessParams);
-        brandBar.addView(brandIdentity, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        brandTitleRow.addView(readinessDot, readinessParams);
+        brandIdentity.addView(brandTitleRow);
 
-        View brandSpacer = new View(this);
-        brandBar.addView(brandSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView brandSubtitle = new TextView(this);
+        brandSubtitle.setText("BROWSER  ·  LOCAL AGENT");
+        brandSubtitle.setTextColor(colorTextSecondary());
+        brandSubtitle.setTextSize(9);
+        brandSubtitle.setLetterSpacing(0.08f);
+        brandSubtitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subtitleParams.topMargin = dp(3);
+        brandIdentity.addView(brandSubtitle, subtitleParams);
+        brandBar.addView(brandIdentity, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
         Button signal = smallButton("Signal", false);
         signal.setOnClickListener(v -> {
             try {
@@ -194,124 +207,140 @@ public final class MainActivity extends Activity {
                         + error.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
             }
         });
-        signal.setMinHeight(dp(48));
-        LinearLayout.LayoutParams signalParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
-        signalParams.leftMargin = dp(5);
+        signal.setMinHeight(dp(46));
+        LinearLayout.LayoutParams signalParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(46));
+        signalParams.leftMargin = dp(4);
         brandBar.addView(signal, signalParams);
-        Button theme = smallButton("Theme", false);
-        theme.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showThemePicker(); }
-        });
-        theme.setMinHeight(dp(48));
-        LinearLayout.LayoutParams themeParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
-        themeParams.leftMargin = dp(5);
-        brandBar.addView(theme, themeParams);
-        Button settings = smallButton("Settings", false);
-        settings.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showModelSettings(); }
-        });
-        settings.setMinHeight(dp(48));
-        LinearLayout.LayoutParams settingsParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
-        settingsParams.leftMargin = dp(12);
-        brandBar.addView(settings, settingsParams);
-        root.addView(brandBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(62)));
 
-        boolean wide = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE
-                || getResources().getConfiguration().screenWidthDp >= 700;
+        Button theme = smallButton("Theme", false);
+        theme.setOnClickListener(v -> showThemePicker());
+        theme.setMinHeight(dp(46));
+        LinearLayout.LayoutParams themeParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(46));
+        themeParams.leftMargin = dp(4);
+        brandBar.addView(theme, themeParams);
+
+        Button settings = smallButton("Settings", false);
+        settings.setOnClickListener(v -> showModelSettings());
+        settings.setMinHeight(dp(46));
+        LinearLayout.LayoutParams settingsParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(46));
+        settingsParams.leftMargin = dp(4);
+        brandBar.addView(settings, settingsParams);
+
+        root.addView(brandBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(66)));
+
+        boolean wide = getResources().getConfiguration().screenWidthDp >= 720;
         LinearLayout split = new LinearLayout(this);
         split.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        split.setPadding(dp(8), dp(8), dp(8), dp(8));
-        split.setGravity(Gravity.CENTER);
+        split.setPadding(dp(wide ? 12 : 10), dp(10), dp(wide ? 12 : 10), dp(10));
+        split.setGravity(Gravity.TOP);
 
         LinearLayout browserPane = buildBrowserPane();
         LinearLayout agentPane = buildAgentPane();
         if (wide) {
-            LinearLayout.LayoutParams browserParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.67f);
-            browserParams.rightMargin = dp(8);
+            LinearLayout.LayoutParams browserParams = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 0.64f);
+            browserParams.rightMargin = dp(10);
             split.addView(browserPane, browserParams);
-            split.addView(agentPane, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.33f));
+            split.addView(agentPane, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 0.36f));
         } else {
-            LinearLayout.LayoutParams browserParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.64f);
-            browserParams.bottomMargin = dp(8);
+            LinearLayout.LayoutParams browserParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.57f);
+            browserParams.bottomMargin = dp(10);
             split.addView(browserPane, browserParams);
-            split.addView(agentPane, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.36f));
+            split.addView(agentPane, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.43f));
         }
-        root.addView(split, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(split, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
-        applyWindowInsets(root);
+        SystemBarInsets.apply(this, root, colorBackground(), 0, 0, 0, 0, !darkTheme);
     }
 
     private LinearLayout buildBrowserPane() {
         LinearLayout pane = new LinearLayout(this);
         pane.setOrientation(LinearLayout.VERTICAL);
-        pane.setBackground(cardBackground(colorSurface(), 16));
+        pane.setBackground(cardBackground(colorSurface(), 18));
         pane.setClipToOutline(true);
 
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setOrientation(LinearLayout.HORIZONTAL);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        toolbar.setPadding(dp(7), dp(4), dp(7), dp(4));
+        toolbar.setPadding(dp(8), dp(5), dp(8), dp(5));
         toolbar.setBackgroundColor(colorSurface());
+
         browserBackButton = navigationButton(R.drawable.ic_arrow_back, "Go back");
         browserBackButton.setOnClickListener(v -> {
             if (browser != null && browser.canGoBack()) browser.goBack();
         });
-        toolbar.addView(browserBackButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        toolbar.addView(browserBackButton, new LinearLayout.LayoutParams(dp(46), dp(46)));
 
         browserForwardButton = navigationButton(R.drawable.ic_arrow_forward, "Go forward");
         browserForwardButton.setOnClickListener(v -> {
             if (browser != null && browser.canGoForward()) browser.goForward();
         });
-        LinearLayout.LayoutParams navParams = new LinearLayout.LayoutParams(dp(48), dp(48));
+        LinearLayout.LayoutParams navParams = new LinearLayout.LayoutParams(dp(46), dp(46));
         navParams.leftMargin = dp(4);
         toolbar.addView(browserForwardButton, navParams);
 
         addressInput = new EditText(this);
         addressInput.setSingleLine(true);
-        addressInput.setTextSize(13);
+        addressInput.setTextSize(14);
         addressInput.setTextColor(colorTextPrimary());
         addressInput.setHintTextColor(colorTextSecondary());
-        addressInput.setHint("Search or enter website address");
-        addressInput.setPadding(dp(10), 0, dp(10), 0);
+        addressInput.setHint("Search or enter address");
+        addressInput.setPadding(dp(12), 0, dp(12), 0);
         addressInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         addressInput.setImeOptions(EditorInfo.IME_ACTION_GO);
-        addressInput.setBackground(cardBackground(colorField(), 10));
+        addressInput.setBackground(cardBackground(colorField(), 13));
+        addressInput.setContentDescription("Website address or search");
         addressInput.setOnEditorActionListener((v, actionId, event) -> {
-            if (actionId == EditorInfo.IME_ACTION_GO || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
+            if (actionId == EditorInfo.IME_ACTION_GO
+                    || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
                 loadAddress();
                 return true;
             }
             return false;
         });
-        LinearLayout.LayoutParams addressParams = new LinearLayout.LayoutParams(0, dp(40), 1f);
-        addressParams.leftMargin = dp(6);
+        LinearLayout.LayoutParams addressParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        addressParams.leftMargin = dp(7);
         toolbar.addView(addressInput, addressParams);
-        Button go = smallButton("Go", true);
-        go.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { loadAddress(); } });
-        LinearLayout.LayoutParams goParams = new LinearLayout.LayoutParams(dp(45), dp(38));
-        goParams.leftMargin = dp(5);
+
+        Button go = smallButton("Open", true);
+        go.setOnClickListener(v -> loadAddress());
+        go.setContentDescription("Open website or search");
+        LinearLayout.LayoutParams goParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+        goParams.leftMargin = dp(6);
         toolbar.addView(go, goParams);
-        pane.addView(toolbar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
+        pane.addView(toolbar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(58)));
 
         pageProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         pageProgress.setMax(100);
         pageProgress.setProgress(0);
         pageProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(colorAccent()));
         pageProgress.setBackgroundColor(colorBorder());
-        pane.addView(pageProgress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
+        pane.addView(pageProgress, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
 
         browser = new WebView(this);
         browser.setBackgroundColor(colorSurface());
         browser.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        pane.addView(browser, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        pane.addView(browser, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return pane;
     }
 
     private LinearLayout buildAgentPane() {
         LinearLayout pane = new LinearLayout(this);
         pane.setOrientation(LinearLayout.VERTICAL);
-        pane.setPadding(dp(12), dp(10), dp(12), dp(10));
-        pane.setBackground(cardBackground(colorSurface(), 16));
+        pane.setPadding(dp(14), dp(12), dp(14), dp(12));
+        pane.setBackground(cardBackground(colorSurface(), 18));
         pane.setClipToOutline(true);
 
         LinearLayout header = new LinearLayout(this);
@@ -319,31 +348,35 @@ public final class MainActivity extends Activity {
         header.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
         title.setText("Agent workspace");
-        title.setTextSize(15);
+        title.setTextSize(16);
         title.setTextColor(colorTextPrimary());
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        header.addView(title, new LinearLayout.LayoutParams(0, dp(30), 1f));
+        header.addView(title, new LinearLayout.LayoutParams(
+                0, dp(36), 1f));
+
         javascriptToggle = smallButton("JS OFF", false);
         javascriptToggle.setOnClickListener(v -> togglePageJavaScript());
-        javascriptToggle.setContentDescription("JavaScript is off for this website. Tap to review permission and enable for this HTTPS site.");
+        javascriptToggle.setContentDescription(
+                "JavaScript is off for this website. Tap to review permission and enable for this HTTPS site.");
         LinearLayout.LayoutParams jsParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
         jsParams.leftMargin = dp(6);
         header.addView(javascriptToggle, jsParams);
 
         Button inspect = smallButton("Inspect", true);
-        inspect.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { inspectCurrentPage(true); } });
+        inspect.setOnClickListener(v -> inspectCurrentPage(true));
         LinearLayout.LayoutParams inspectParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
         inspectParams.leftMargin = dp(6);
         header.addView(inspect, inspectParams);
-        pane.addView(header, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
+        pane.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
 
         signalAccessStatus = new TextView(this);
-        signalAccessStatus.setTextSize(11);
-        signalAccessStatus.setLineSpacing(dp(2), 1f);
-        signalAccessStatus.setPadding(dp(10), dp(8), dp(10), dp(8));
-        signalAccessStatus.setBackground(cardBackground(colorField(), 10));
+        signalAccessStatus.setTextSize(12);
+        signalAccessStatus.setLineSpacing(dp(2), 1.05f);
+        signalAccessStatus.setPadding(dp(12), dp(9), dp(12), dp(9));
+        signalAccessStatus.setBackground(cardBackground(colorField(), 12));
         LinearLayout.LayoutParams signalAccessParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         signalAccessParams.topMargin = dp(8);
@@ -352,33 +385,37 @@ public final class MainActivity extends Activity {
 
         ScrollView outputScroll = new ScrollView(this);
         outputScroll.setFillViewport(true);
-        outputScroll.setBackground(cardBackground(colorField(), 10));
+        outputScroll.setVerticalScrollBarEnabled(false);
+        outputScroll.setBackground(cardBackground(colorField(), 12));
         agentOutput = new TextView(this);
         agentOutput.setTextColor(colorTextPrimary());
-        agentOutput.setTextSize(11);
-        agentOutput.setLineSpacing(dp(2), 1f);
-        agentOutput.setPadding(dp(10), dp(9), dp(10), dp(9));
+        agentOutput.setTextSize(12);
+        agentOutput.setLineSpacing(dp(3), 1.08f);
+        agentOutput.setPadding(dp(12), dp(11), dp(12), dp(11));
         agentOutput.setTextIsSelectable(true);
-        outputScroll.addView(agentOutput, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        agentOutput.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        outputScroll.addView(agentOutput, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams outputParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        outputParams.topMargin = dp(12);
-        outputParams.bottomMargin = dp(12);
+        outputParams.topMargin = dp(10);
+        outputParams.bottomMargin = dp(10);
         pane.addView(outputScroll, outputParams);
 
         taskInput = new EditText(this);
-        taskInput.setTextSize(13);
+        taskInput.setTextSize(14);
         taskInput.setTextColor(colorTextPrimary());
         taskInput.setHintTextColor(colorTextSecondary());
-        taskInput.setHint("Ask the agent to inspect, debug or control this page…");
+        taskInput.setHint("Ask the agent about this page…");
         taskInput.setMinLines(2);
         taskInput.setMaxLines(3);
         taskInput.setGravity(Gravity.TOP | Gravity.START);
-        taskInput.setPadding(dp(10), dp(8), dp(10), dp(8));
-        taskInput.setBackground(cardBackground(colorField(), 10));
+        taskInput.setPadding(dp(12), dp(10), dp(12), dp(10));
+        taskInput.setBackground(cardBackground(colorField(), 13));
+        taskInput.setContentDescription("Task for the AgentDroid browser agent");
         LinearLayout.LayoutParams taskInputParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(70));
-        taskInputParams.bottomMargin = dp(12);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(66));
+        taskInputParams.bottomMargin = dp(10);
         pane.addView(taskInput, taskInputParams);
 
         LinearLayout actions = new LinearLayout(this);
@@ -387,22 +424,28 @@ public final class MainActivity extends Activity {
         Button run = smallButton("Run task", true);
         runButton = run;
         run.setTextColor(Color.WHITE);
-        run.setBackground(cardBackground(Color.rgb(16, 24, 39), 9));
-        run.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (agentRunning) stopAgent(); else runTask(); } });
-        actions.addView(run, new LinearLayout.LayoutParams(0, dp(40), 1f));
-        Button audit = smallButton("Audit", false);
-        audit.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { runLocalAudit(); } });
-        LinearLayout.LayoutParams auditParams = new LinearLayout.LayoutParams(0, dp(40), 0.62f);
-        auditParams.leftMargin = dp(6);
-        actions.addView(audit, auditParams);
-        Button crawl = smallButton("Crawl", false);
-        crawl.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { runLocalCrawl(); }
+        run.setBackground(cardBackground(colorAccent(), 12));
+        run.setOnClickListener(v -> {
+            if (agentRunning) stopAgent();
+            else runTask();
         });
-        LinearLayout.LayoutParams crawlParams = new LinearLayout.LayoutParams(0, dp(40), 0.62f);
-        crawlParams.leftMargin = dp(6);
+        run.setContentDescription("Run or stop the current agent task");
+        actions.addView(run, new LinearLayout.LayoutParams(0, dp(44), 1f));
+
+        Button audit = smallButton("Audit", false);
+        audit.setOnClickListener(v -> runLocalAudit());
+        LinearLayout.LayoutParams auditParams = new LinearLayout.LayoutParams(0, dp(44), 0.58f);
+        auditParams.leftMargin = dp(7);
+        actions.addView(audit, auditParams);
+
+        Button crawl = smallButton("Crawl", false);
+        crawl.setOnClickListener(v -> runLocalCrawl());
+        LinearLayout.LayoutParams crawlParams = new LinearLayout.LayoutParams(0, dp(44), 0.58f);
+        crawlParams.leftMargin = dp(7);
         actions.addView(crawl, crawlParams);
-        pane.addView(actions, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+
+        pane.addView(actions, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
         return pane;
     }
 
@@ -1656,47 +1699,6 @@ public final class MainActivity extends Activity {
         drawable.setCornerRadius(dp(radiusDp));
         drawable.setStroke(dp(1), colorBorder());
         return drawable;
-    }
-
-    private void configureSystemBars() {
-        android.view.Window window = getWindow();
-        window.setStatusBarColor(Color.TRANSPARENT);
-        window.setNavigationBarColor(Color.TRANSPARENT);
-        if (Build.VERSION.SDK_INT >= 29) {
-            window.setStatusBarContrastEnforced(false);
-            window.setNavigationBarContrastEnforced(false);
-        }
-        int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
-        if (Build.VERSION.SDK_INT >= 26) {
-            flags |= View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
-            if (!darkTheme) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-        } else {
-            // Android 6/7 do not support light navigation-bar icons. Keep the bar opaque instead of drawing under white icons.
-            window.setNavigationBarColor(colorBackground());
-        }
-        if (!darkTheme) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-        window.getDecorView().setSystemUiVisibility(flags);
-    }
-
-    private void applyWindowInsets(final View root) {
-        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
-            @Override public WindowInsets onApplyWindowInsets(View view, WindowInsets insets) {
-                int left = insets.getSystemWindowInsetLeft();
-                int top = insets.getSystemWindowInsetTop();
-                int right = insets.getSystemWindowInsetRight();
-                int bottom = insets.getSystemWindowInsetBottom();
-                if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
-                    android.view.DisplayCutout cutout = insets.getDisplayCutout();
-                    left = Math.max(left, cutout.getSafeInsetLeft());
-                    top = Math.max(top, cutout.getSafeInsetTop());
-                    right = Math.max(right, cutout.getSafeInsetRight());
-                    bottom = Math.max(bottom, cutout.getSafeInsetBottom());
-                }
-                view.setPadding(left, top, right, bottom);
-                return insets;
-            }
-        });
-        root.requestApplyInsets();
     }
 
     private void showThemePicker() {
