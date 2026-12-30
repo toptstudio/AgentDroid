@@ -98,7 +98,7 @@ public final class SignalSettingsActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int widthDp = getResources().getConfiguration().screenWidthDp;
-        int sidePadding = widthDp >= 840 ? 96 : (widthDp >= 600 ? 42 : (widthDp >= 400 ? 24 : 16));
+        int sidePadding = widthDp >= 760 ? Math.max(16, (widthDp - 720) / 2) : (widthDp >= 600 ? 32 : (widthDp >= 400 ? 24 : 16));
         root.setPadding(dp(sidePadding), dp(20), dp(sidePadding), dp(34));
 
         addHeader(root, "Signal settings", "PRIVATE CONNECTIVITY");
