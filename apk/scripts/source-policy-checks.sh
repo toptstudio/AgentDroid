@@ -349,6 +349,14 @@ if ! grep -Fq -- '-keepclassmembers,allowoptimization class studio.topt.agentdro
     exit 1
 fi
 
+if ! grep -Fq 'ZIPALIGN=' "$APK_ROOT/build.sh" \
+        || ! grep -Fq '"$ZIPALIGN" -f -v 4 "$UNSIGNED_APK" "$ALIGNED_APK"' "$APK_ROOT/build.sh" \
+        || ! grep -Fq '"$ZIPALIGN" -c -v 4 "$TARGET_APK"' "$APK_ROOT/build.sh" \
+        || ! grep -Fq 'zip -9 -q "$UNSIGNED_APK"' "$APK_ROOT/build.sh"; then
+    echo 'The final APK must use maximum ZIP compression and be aligned before signing.' >&2
+    exit 1
+fi
+
 MINIFIER="$APK_ROOT/scripts/minify-page-inspector.js"
 if ! grep -Fq 'minify-page-inspector.js' "$APK_ROOT/build.sh" \
         || ! grep -Fq 'MINIFIED_PAGE_INSPECTOR' "$APK_ROOT/build.sh" \
