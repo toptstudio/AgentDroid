@@ -9,7 +9,7 @@ PACKAGE="studio.topt.agentdroid"
     exit 1
 }
 
-for component in MainActivity SignalSettingsActivity SignalAccessActivity; do
+for component in MainActivity SignalSettingsActivity SignalAccessActivity AgentStatusService; do
     expected="$PACKAGE.$component -> $PACKAGE.$component:"
     if ! grep -Fqx "$expected" "$MAPPING_FILE"; then
         echo "R8 changed or removed Android manifest component: $PACKAGE.$component" >&2
