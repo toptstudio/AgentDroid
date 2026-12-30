@@ -24,6 +24,8 @@ public final class BridgeCredentialStore {
     private static final String CONTROL_IV = "control_iv";
     private static final String DEVICE_CIPHER = "device_cipher";
     private static final String DEVICE_IV = "device_iv";
+    private static final String WORKER_NAME_CIPHER = "cloudflare_worker_name_cipher";
+    private static final String WORKER_NAME_IV = "cloudflare_worker_name_iv";
 
     private BridgeCredentialStore() { }
 
@@ -49,6 +51,29 @@ public final class BridgeCredentialStore {
 
     public static String readDeviceToken(Context context) throws Exception {
         return read(context, DEVICE_CIPHER, DEVICE_IV, "AgentDroid:bridge-device:v1");
+    }
+
+    public static boolean hasControlCode(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE);
+        return prefs.contains(CONTROL_CIPHER) && prefs.contains(CONTROL_IV);
+    }
+
+    public static boolean hasDeviceToken(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE);
+        return prefs.contains(DEVICE_CIPHER) && prefs.contains(DEVICE_IV);
+    }
+
+    public static void saveCloudflareWorkerName(Context context, String value) throws Exception {
+        if (value == null || !value.matches("[a-z0-9][a-z0-9-]{1,56}[a-z0-9]")) {
+            throw new IllegalArgumentException("Invalid Cloudflare Worker name.");
+        }
+        save(context, WORKER_NAME_CIPHER, WORKER_NAME_IV,
+                "AgentDroid:cloudflare-worker-name:v1", value);
+    }
+
+    public static String readCloudflareWorkerName(Context context) throws Exception {
+        return read(context, WORKER_NAME_CIPHER, WORKER_NAME_IV,
+                "AgentDroid:cloudflare-worker-name:v1");
     }
 
     public static void clear(Context context) {
