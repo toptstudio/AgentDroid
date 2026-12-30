@@ -2,9 +2,9 @@ name: Android Build and Security Review
 
 on:
   push:
-    branches: [main]
+    branches: [AI]
   pull_request:
-    branches: [main]
+    branches: [AI]
   workflow_dispatch:
 
 permissions:
@@ -27,27 +27,13 @@ jobs:
       APP_VERSION_CODE: '8'
 
     steps:
-      - name: Download AgentDroid source snapshot
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -Eeuo pipefail
-          mkdir -p "$RUNNER_TEMP/agentdroid-source"
-          curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/zipball/$GITHUB_SHA" \
-            -o "$RUNNER_TEMP/agentdroid-source.zip"
-          unzip -q "$RUNNER_TEMP/agentdroid-source.zip" -d "$RUNNER_TEMP/agentdroid-source"
-          SOURCE_ROOT="$(find "$RUNNER_TEMP/agentdroid-source" -mindepth 1 -maxdepth 1 -type d -print -quit)"
-          test -n "$SOURCE_ROOT"
-          cp -a "$SOURCE_ROOT"/. "$GITHUB_WORKSPACE"/
-          test -s "$GITHUB_WORKSPACE/AndroidManifest.xml"
-          test -s "$GITHUB_WORKSPACE/src/studio/topt/agentdroid/MainActivity.java"
+      - name: Check out AgentDroid source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
@@ -121,6 +107,8 @@ jobs:
 
       - name: Build, shrink, optimize, obfuscate and sign APK
         shell: bash
+        env:
+          APP_VERSION_CODE: ${{ 1000000 + github.run_number * 100 + github.run_attempt }}
         run: bash ./build.sh
 
       - name: Run Java security analysis
@@ -130,6 +118,8 @@ jobs:
 
       - name: Verify APK package identity and signature
         shell: bash
+        env:
+          APP_VERSION_CODE: ${{ 1000000 + github.run_number * 100 + github.run_attempt }}
         run: |
           set -Eeuo pipefail
           APK="release/output/AgentDroid-${APP_VERSION_NAME}.apk"
@@ -146,16 +136,10 @@ jobs:
           "$APKSIGNER" verify --verbose --print-certs "$APK"
 
       - name: Upload APK and private diagnostic reports
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: AgentDroid-${{ github.sha }}
-          path: |
-            release/output/AgentDroid-*.apk
-            release/output/build-info.txt
-            release/output/SIGNATURE-VERIFICATION.txt
-            release/output/SHA256SUMS.txt
-            release/output/reports/mapping.txt
-            release/output/reports/removed-code.txt
+          path: release/output/AgentDroid-*.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -164,25 +148,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - name: Download source snapshot
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -Eeuo pipefail
-          mkdir -p "$RUNNER_TEMP/agentdroid-worker-source" "$GITHUB_WORKSPACE"
-          curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/zipball/$GITHUB_SHA" \
-            -o "$RUNNER_TEMP/agentdroid-worker-source.zip"
-          unzip -q "$RUNNER_TEMP/agentdroid-worker-source.zip" -d "$RUNNER_TEMP/agentdroid-worker-source"
-          SOURCE_ROOT="$(find "$RUNNER_TEMP/agentdroid-worker-source" -mindepth 1 -maxdepth 1 -type d -print -quit)"
-          test -n "$SOURCE_ROOT"
-          cp -a "$SOURCE_ROOT"/. "$GITHUB_WORKSPACE"/
-          test -s "$GITHUB_WORKSPACE/bridge/cloudflare/package.json"
+      - name: Check out AgentDroid source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Install Worker tooling
@@ -193,8 +164,8 @@ jobs:
         run: npm run typecheck
 
   publish-test-prerelease:
-    name: Publish tested APK pre-release
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    name: Publish or update tested APK pre-release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/AI'
     needs:
       - build-and-review
       - signal-worker-check
@@ -202,25 +173,52 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Download verified APK artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: AgentDroid-${{ github.sha }}
           path: release-assets
 
-      - name: Publish GitHub pre-release
+      - name: Publish or update the testing release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -Eeuo pipefail
-          APK="release-assets/AgentDroid-0.3.5.apk"
+          mapfile -t APK_FILES < <(find release-assets -maxdepth 1 -type f -name 'AgentDroid-*.apk' -print)
+          [[ ${#APK_FILES[@]} -eq 1 ]] || {
+            echo "Expected exactly one APK, found ${#APK_FILES[@]}." >&2
+            exit 1
+          }
+
+          APK="${APK_FILES[0]}"
+          APK_NAME="$(basename "$APK")"
+          APP_VERSION="${APK_NAME#AgentDroid-}"
+          APP_VERSION="${APP_VERSION%.apk}"
+          RELEASE_TAG="v${APP_VERSION}-beta.1"
+          RELEASE_TITLE="AgentDroid ${APP_VERSION} (Testing Preview)"
+          RELEASE_NOTES="Public testing preview. This build may contain bugs or incomplete features and is not intended for production use."
+
           test -s "$APK"
-          gh release create "v0.3.5-beta.1" "$APK" \
-            "release-assets/SHA256SUMS.txt" \
-            "release-assets/build-info.txt" \
-            "release-assets/SIGNATURE-VERIFICATION.txt" \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "AgentDroid 0.3.5 Beta 1" \
-            --prerelease \
-            --notes "First public test pre-release for AgentDroid 0.3.5. Built by GitHub Actions after Android source-policy checks, CodeQL security-extended analysis, Java security analysis, APK package identity and signature verification, and HTTPS Signal Worker type-check. This is a testing build, not a stable release. Please report installation or runtime issues before wider rollout."
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$RELEASE_TITLE" \
+              --notes "$RELEASE_NOTES"
+
+            while IFS= read -r ASSET_NAME; do
+              [[ -n "$ASSET_NAME" && "$ASSET_NAME" != "$APK_NAME" ]] || continue
+              gh release delete-asset "$RELEASE_TAG" "$ASSET_NAME" \
+                --repo "$GITHUB_REPOSITORY" --yes
+            done < <(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+              --json assets --jq '.assets[].name')
+
+            gh release upload "$RELEASE_TAG" "$APK" \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$RELEASE_TAG" "$APK" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "$RELEASE_TITLE" \
+              --prerelease \
+              --notes "$RELEASE_NOTES"
+          fi
