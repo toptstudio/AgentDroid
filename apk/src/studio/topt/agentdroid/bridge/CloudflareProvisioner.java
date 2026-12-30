@@ -157,6 +157,7 @@ public final class CloudflareProvisioner {
         update.put("ai_user", "disabled");
         update.put("ai_search", "disabled");
         update.put("ai_agents", agents);
+        update.put("bot_preference_sync_enabled", true);
         update.put("crawler_protection", "disabled");
         if (update.has("ai_bots_protection")) {
             update.put("ai_bots_protection", "disabled");
@@ -173,7 +174,8 @@ public final class CloudflareProvisioner {
                 || !"disabled".equalsIgnoreCase(verified.optString("ai_user", ""))
                 || !"disabled".equalsIgnoreCase(verified.optString("ai_search",
                         verified.optString("aisearch", "")))
-                || !"disabled".equalsIgnoreCase(verified.optString("crawler_protection", ""))) {
+                || !"disabled".equalsIgnoreCase(verified.optString("crawler_protection", ""))
+                || !verified.optBoolean("bot_preference_sync_enabled", false)) {
             throw new IllegalStateException("Cloudflare accepted the update but did not confirm that AI agents, search crawlers and crawler protection are set to Allow. Review the zone's Bot Management settings.");
         }
         JSONObject verifiedAgents = verified.optJSONObject("ai_agents");
@@ -191,13 +193,14 @@ public final class CloudflareProvisioner {
         }
 
         return "AI agents and AI search crawlers are allowed for " + zoneName
-                + ". AI model-training preferences and unrelated security settings were preserved.";
+                + ". Cloudflare-managed robots.txt preference sync is enabled, and the existing AI model-training preference and unrelated security settings were preserved.";
     }
 
     private static JSONObject copyWritableBotManagementSettings(JSONObject current) throws Exception {
         String[] writableKeys = {
-                "ai_agents", "ai_bots_protection", "ai_search", "ai_training", "ai_user",
-                "auto_update_model", "bot_preference_sync_enabled", "cf_robots_variant",
+                "ai_agents", "ai_bots_migration_opt_out", "ai_bots_protection",
+                "ai_search", "ai_training", "ai_user",
+                "auto_update_model", "bot_preference_sync_enabled", "bm_cookie_enabled", "cf_robots_variant",
                 "content_bots_protection", "crawler_protection", "enable_js", "fight_mode",
                 "is_robots_txt_managed", "jsd_api_results_enabled", "optimize_wordpress",
                 "sbfm_definitely_automated", "sbfm_likely_automated",

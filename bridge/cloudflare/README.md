@@ -45,7 +45,7 @@ For this optional feature, add these Zone permissions to the same scoped API tok
 - **Bot Management Read**
 - **Bot Management Write**
 
-The app finds the zone, reads its current Bot Management configuration, updates the AI assistant/agent and AI search policies to the allow state, permits the supported Personal Agents, and verifies the result. It disables Cloudflare's AI crawler link-maze protection for that zone. Existing Bot Management settings are read first and preserved where writable; the AI model-training policy is deliberately left unchanged.
+The app finds the zone, reads its current Bot Management configuration, updates the AI assistant/agent and AI search policies to the allow state, permits the supported Personal Agents, enables Cloudflare Bot Preference Sync, and verifies the result. It also disables Cloudflare's AI crawler link-maze protection for that zone. Bot Preference Sync serves the zone's existing AI Search, AI User and AI Training choices through Cloudflare-managed robots.txt; the current AI model-training choice itself remains unchanged. Existing Bot Management settings are read first and preserved where writable.
 
 This is a zone-level preference, not a universal bypass. Other WAF/custom rules, rate limits, authentication requirements, origin controls and the website itself can still deny access. The setting cannot authorize crawlers on domains that are not in the user's Cloudflare account.
 

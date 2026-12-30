@@ -905,7 +905,7 @@ public final class SignalSettingsActivity extends Activity {
     private void confirmAiCrawlingAccess(String domain, String account, String token) {
         new AlertDialog.Builder(this)
                 .setTitle("Allow AI crawling for this website?")
-                .setMessage("AgentDroid will update the Cloudflare settings for " + domain + " only. It will allow AI assistants and personal agents (including supported OpenAI, Anthropic and Google agents) and AI search crawlers. It will turn off Cloudflare's AI crawler link-maze protection for this zone. Your AI model-training policy, other bot protections and existing custom security rules will be preserved. Other Cloudflare rules, login requirements and website restrictions can still block access. Continue only for a domain you control.")
+                .setMessage("AgentDroid will update the Cloudflare settings for " + domain + " only. It will allow AI assistants and personal agents (including supported OpenAI, Anthropic and Google agents) and AI search crawlers. It will turn off Cloudflare's AI crawler link-maze protection and enable Cloudflare-managed robots.txt preference sync for this zone. The site's existing AI model-training choice will be kept unchanged and included in the managed preferences. Other bot protections and existing custom security rules will be preserved. Other Cloudflare rules, login requirements and website restrictions can still block access. Continue only for a domain you control.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Allow AI crawling", (dialog, which) ->
                         applyAiCrawlingAccess(domain, account, token))

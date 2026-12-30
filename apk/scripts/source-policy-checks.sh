@@ -240,8 +240,9 @@ if ! grep -q 'public static String enableAiCrawling' "$CLOUDFLARE_PROVISIONER" \
 fi
 if ! grep -Fq 'update.put("ai_user", "disabled")' "$CLOUDFLARE_PROVISIONER" \
         || ! grep -Fq 'update.put("ai_search", "disabled")' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq 'update.put("crawler_protection", "disabled")' "$CLOUDFLARE_PROVISIONER"; then
-    echo 'AI crawling access must explicitly allow agent/search traffic and disable the AI link-maze deterrent.' >&2
+        || ! grep -Fq 'update.put("crawler_protection", "disabled")' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq 'update.put("bot_preference_sync_enabled", true)' "$CLOUDFLARE_PROVISIONER"; then
+    echo 'AI crawling access must allow agent/search traffic, enable managed preference sync and disable the AI link-maze deterrent.' >&2
     exit 1
 fi
 if ! grep -Fq '"ai_training"' "$CLOUDFLARE_PROVISIONER" \
