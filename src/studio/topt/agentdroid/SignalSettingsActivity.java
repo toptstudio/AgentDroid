@@ -355,9 +355,20 @@ public final class SignalSettingsActivity extends Activity {
     private void loadSavedValues() {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         baseUrl.setText(prefs.getString("signal_bridge_url", ""));
-        prefs.edit().remove("signal_cloudflare_account_id").apply();
         String base = SignalBridgeClient.normalizeBaseUrl(baseUrl.getText().toString());
         if (base != null) accessUrl.setText("Private access URL is hidden. Use Copy private URL only when you need the link.");
+        try {
+            String savedAccountId = BridgeCredentialStore.readCloudflareAccountId(this);
+            String savedApiToken = BridgeCredentialStore.readCloudflareApiToken(this);
+            if (!savedAccountId.isEmpty()) cloudflareAccountId.setText(savedAccountId);
+            if (!savedApiToken.isEmpty()) cloudflareApiToken.setText(savedApiToken);
+            if (!savedAccountId.isEmpty() && !savedApiToken.isEmpty()) {
+                cloudflareDeployStatus.setText("Saved Cloudflare account and verified API token restored from encrypted on-device settings. Verify access again if the token may have changed, or continue to hosting.");
+            }
+        } catch (Exception credentialError) {
+            cloudflareDeployStatus.setText("Could not restore encrypted Cloudflare settings. Re-enter the Account ID and API token, then verify access again.");
+            cloudflareDeployStatus.setTextColor(colorError());
+        }
         try {
             if (BridgeCredentialStore.hasControlCode(this)) {
                 status.setText(BridgeCredentialStore.hasDeviceToken(this)
@@ -578,7 +589,7 @@ public final class SignalSettingsActivity extends Activity {
                 + "1. Enter the Account ID and paste the API Token in Automatic Cloud Hosting.\n"
                 + "2. Optionally tap Verify Cloudflare access. This is read-only; the Host button also verifies access automatically.\n"
                 + "3. Tap Host AgentDroid on Cloudflare and confirm. AgentDroid creates or reuses its D1 database, applies the five bundled migrations, generates a random SETUP_CODE, uploads the Worker with its D1 and Browser bindings, checks /api/health and pairs this phone.\n\n"
-                + "The API token is used directly with Cloudflare over HTTPS, held only in memory and cleared from the field when hosting starts. It is not saved in app preferences or uploaded to the Worker. The app generates and installs SETUP_CODE itself; you do not need to run openssl or wrangler secret put.\n\n"
+                + "The API token is used directly with Cloudflare over HTTPS. After successful verification, the Account ID and token are saved in encrypted on-device storage backed by Android Keystore, not as plain app preferences and never in the Worker. The token field is cleared when hosting starts to reduce on-screen exposure; the encrypted setting remains available when you reopen this screen. The app generates and installs SETUP_CODE itself; you do not need to run openssl or wrangler secret put.\n\n"
                 + "Cloudflare may apply account-plan usage limits or charges. Browser Run - Edit is not required because the Worker uses the BROWSER binding. Keep AgentDroid open until the deployment and pairing status reports success.";
 
         new AlertDialog.Builder(this)
@@ -617,8 +628,18 @@ public final class SignalSettingsActivity extends Activity {
             try {
                 CloudflareProvisioner.verifyAccess(account, token, message ->
                         runOnUiThread(() -> cloudflareDeployStatus.setText(message)));
+                try {
+                    BridgeCredentialStore.saveCloudflareCredentials(this, account, token);
+                } catch (Exception storageError) {
+                    String detail = safeError(storageError);
+                    runOnUiThread(() -> {
+                        cloudflareDeployStatus.setText("ACCESS VERIFIED · BUT SETTINGS WERE NOT SAVED. Cloudflare accepted the credentials, but AgentDroid could not encrypt them on this phone: " + detail);
+                        cloudflareDeployStatus.setTextColor(colorError());
+                    });
+                    return;
+                }
                 runOnUiThread(() -> {
-                    cloudflareDeployStatus.setText("ACCESS VERIFIED · The token is active and the selected account, D1 and Workers access checks passed. No Cloudflare resources were created or changed. You can now host AgentDroid.");
+                    cloudflareDeployStatus.setText("ACCESS VERIFIED AND SAVED · The token is active and the selected account, D1 and Workers checks passed. The Account ID and API token are now encrypted on this phone.");
                     cloudflareDeployStatus.setTextColor(colorAccent());
                 });
             } catch (Exception error) {
@@ -651,7 +672,7 @@ public final class SignalSettingsActivity extends Activity {
 
         new AlertDialog.Builder(this)
                 .setTitle("Create Cloudflare resources?")
-                .setMessage("AgentDroid will create or reuse a D1 database, apply its five migrations and upload a Signal Worker into your Cloudflare account. Cloudflare usage limits and charges depend on your account plan. The API token is not stored in AgentDroid.")
+                .setMessage("AgentDroid will create or reuse a D1 database, apply its five migrations and upload a Signal Worker into your Cloudflare account. Cloudflare usage limits and charges depend on your account plan. After verification, the Account ID and API token are saved encrypted on this phone and are never uploaded to the Worker.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Continue", (dialog, which) -> deployToCloudflare(account, token))
                 .show();
@@ -663,7 +684,7 @@ public final class SignalSettingsActivity extends Activity {
                 + "• Workers Scripts: Write\n\n"
                 + "Browser Run - Edit is not required for deployment. AgentDroid uploads a Worker with the BROWSER binding, and that Worker uses the binding at runtime instead of calling the Browser Run REST API directly.\n\n"
                 + "Copy the 32-character Account ID from the Cloudflare account overview. Paste the Account ID and the complete token here, then tap Verify Cloudflare access. This performs read-only checks of token status, account access, D1 and Workers permissions before any resources are created.\n\n"
-                + "The token is sent directly to api.cloudflare.com over HTTPS, held only in memory and never uploaded to your Worker or saved in app preferences. Keep it private; revoke it in Cloudflare after deployment if you do not want AgentDroid to retain any access.";
+                + "The token is sent directly to api.cloudflare.com over HTTPS. After successful verification, the Account ID and token are encrypted on this phone using Android Keystore-backed AES-GCM; they are not stored as plaintext preferences and are never uploaded to your Worker. Revoke the token in Cloudflare whenever you want to invalidate the app's access.";
 
         new AlertDialog.Builder(this)
                 .setTitle("Cloudflare API access")
@@ -704,8 +725,7 @@ public final class SignalSettingsActivity extends Activity {
                 BridgeCredentialStore.saveCloudflareWorkerName(this, workerName);
             }
             chosenWorkerName = workerName;
-            prefs.edit().remove("signal_cloudflare_worker_name")
-                    .remove("signal_cloudflare_account_id").apply();
+            prefs.edit().remove("signal_cloudflare_worker_name").apply();
         } catch (Exception storageError) {
             cloudflareDeployStatus.setText("Could not prepare encrypted Cloudflare deployment settings: "
                     + storageError.getClass().getSimpleName());
@@ -731,7 +751,6 @@ public final class SignalSettingsActivity extends Activity {
                 final CloudflareProvisioner.Deployment deployed = deployment;
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                         .putString("signal_bridge_url", deployed.baseUrl)
-                        .remove("signal_cloudflare_account_id")
                         .remove("signal_cloudflare_worker_name")
                         .apply();
                 BridgeCredentialStore.saveControlCode(this, control);

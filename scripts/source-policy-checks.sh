@@ -31,6 +31,7 @@ bash "$ROOT/scripts/check-version-consistency.sh"
 
 SIGNAL_SETTINGS="$ROOT/src/studio/topt/agentdroid/SignalSettingsActivity.java"
 CLOUDFLARE_PROVISIONER="$ROOT/src/studio/topt/agentdroid/bridge/CloudflareProvisioner.java"
+CREDENTIAL_STORE="$ROOT/src/studio/topt/agentdroid/security/BridgeCredentialStore.java"
 MAIN_ACTIVITY="$ROOT/src/studio/topt/agentdroid/MainActivity.java"
 PAGE_INSPECTOR="$ROOT/src/studio/topt/agentdroid/browser/PageInspector.java"
 SIGNAL_CLIENT="$ROOT/src/studio/topt/agentdroid/bridge/SignalBridgeClient.java"
@@ -48,6 +49,22 @@ if grep -q 'Browser Run: Edit' "$SIGNAL_SETTINGS"; then
 fi
 if ! grep -q 'verifyCloudflareAccess()' "$SIGNAL_SETTINGS"; then
     echo 'Signal settings must expose the read-only Cloudflare access check.' >&2
+    exit 1
+fi
+if ! grep -q 'BridgeCredentialStore.saveCloudflareCredentials(this, account, token)' "$SIGNAL_SETTINGS"; then
+    echo 'Successful Cloudflare access verification must persist the account and token securely.' >&2
+    exit 1
+fi
+if ! grep -q 'BridgeCredentialStore.saveCloudflareCredentials(context, account, token)' "$CLOUDFLARE_PROVISIONER"; then
+    echo 'Automatic deployment must persist credentials after its successful access verification.' >&2
+    exit 1
+fi
+if ! grep -q 'CLOUDFLARE_API_TOKEN_CIPHER' "$CREDENTIAL_STORE" || ! grep -q 'AES/GCM/NoPadding' "$CREDENTIAL_STORE"; then
+    echo 'Cloudflare API tokens must be stored using Android Keystore-backed authenticated encryption.' >&2
+    exit 1
+fi
+if ! grep -q 'readCloudflareApiToken(Context context)' "$CREDENTIAL_STORE"; then
+    echo 'Saved Cloudflare API tokens must be restored by the credential store.' >&2
     exit 1
 fi
 if grep -nE 'accessUrl[.]setText[(].*(/secret=|saved|controlCode|privateUrl|[+][[:space:]]*code)' "$SIGNAL_SETTINGS"; then

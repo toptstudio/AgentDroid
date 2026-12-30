@@ -110,6 +110,11 @@ public final class CloudflareProvisioner {
         String account = normalizeAccountId(accountId);
         String token = normalizeApiToken(apiToken);
         verifyAccess(account, token, listener);
+        try {
+            BridgeCredentialStore.saveCloudflareCredentials(context, account, token);
+        } catch (Exception storageError) {
+            throw new IllegalStateException("Cloudflare access was verified, but the Account ID and API token could not be saved securely on this phone. No Cloudflare resources were created.", storageError);
+        }
         String name = normalizeWorkerName(workerName);
         String databaseName = name + "-db";
         String setupCode = randomHex(32);

@@ -26,6 +26,10 @@ public final class BridgeCredentialStore {
     private static final String DEVICE_IV = "device_iv";
     private static final String WORKER_NAME_CIPHER = "cloudflare_worker_name_cipher";
     private static final String WORKER_NAME_IV = "cloudflare_worker_name_iv";
+    private static final String CLOUDFLARE_ACCOUNT_CIPHER = "cloudflare_account_cipher";
+    private static final String CLOUDFLARE_ACCOUNT_IV = "cloudflare_account_iv";
+    private static final String CLOUDFLARE_API_TOKEN_CIPHER = "cloudflare_api_token_cipher";
+    private static final String CLOUDFLARE_API_TOKEN_IV = "cloudflare_api_token_iv";
 
     private BridgeCredentialStore() { }
 
@@ -76,6 +80,73 @@ public final class BridgeCredentialStore {
                 "AgentDroid:cloudflare-worker-name:v1");
     }
 
+    public static void saveCloudflareCredentials(Context context, String accountId,
+                                                 String apiToken) throws Exception {
+        String account = accountId == null ? "" : accountId.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!account.matches("[a-f0-9]{32}")) {
+            throw new IllegalArgumentException("Cloudflare Account ID must contain 32 hexadecimal characters.");
+        }
+
+        String token = apiToken == null ? "" : apiToken.trim();
+        if (token.length() < 20 || token.length() > 512) {
+            throw new IllegalArgumentException("Enter a valid Cloudflare API token.");
+        }
+        for (int i = 0; i < token.length(); i++) {
+            if (Character.isWhitespace(token.charAt(i))) {
+                throw new IllegalArgumentException("The Cloudflare API token must be one continuous value.");
+            }
+        }
+
+        EncryptedValue encryptedAccount = null;
+        EncryptedValue encryptedToken = null;
+        try {
+            encryptedAccount = encrypt("AgentDroid:cloudflare-account:v1", account);
+            encryptedToken = encrypt("AgentDroid:cloudflare-api-token:v1", token);
+            boolean saved = context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
+                    .putString(CLOUDFLARE_ACCOUNT_CIPHER,
+                            Base64.encodeToString(encryptedAccount.ciphertext, Base64.NO_WRAP))
+                    .putString(CLOUDFLARE_ACCOUNT_IV,
+                            Base64.encodeToString(encryptedAccount.iv, Base64.NO_WRAP))
+                    .putString(CLOUDFLARE_API_TOKEN_CIPHER,
+                            Base64.encodeToString(encryptedToken.ciphertext, Base64.NO_WRAP))
+                    .putString(CLOUDFLARE_API_TOKEN_IV,
+                            Base64.encodeToString(encryptedToken.iv, Base64.NO_WRAP))
+                    .commit();
+            if (!saved) throw new IOException("Could not persist the encrypted Cloudflare access settings.");
+        } finally {
+            if (encryptedAccount != null) encryptedAccount.clear();
+            if (encryptedToken != null) encryptedToken.clear();
+        }
+    }
+
+    public static String readCloudflareAccountId(Context context) throws Exception {
+        return read(context, CLOUDFLARE_ACCOUNT_CIPHER, CLOUDFLARE_ACCOUNT_IV,
+                "AgentDroid:cloudflare-account:v1");
+    }
+
+    public static String readCloudflareApiToken(Context context) throws Exception {
+        return read(context, CLOUDFLARE_API_TOKEN_CIPHER, CLOUDFLARE_API_TOKEN_IV,
+                "AgentDroid:cloudflare-api-token:v1");
+    }
+
+    public static boolean hasCloudflareCredentials(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE);
+        return prefs.contains(CLOUDFLARE_ACCOUNT_CIPHER)
+                && prefs.contains(CLOUDFLARE_ACCOUNT_IV)
+                && prefs.contains(CLOUDFLARE_API_TOKEN_CIPHER)
+                && prefs.contains(CLOUDFLARE_API_TOKEN_IV);
+    }
+
+    public static void clearCloudflareCredentials(Context context) throws IOException {
+        boolean removed = context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
+                .remove(CLOUDFLARE_ACCOUNT_CIPHER)
+                .remove(CLOUDFLARE_ACCOUNT_IV)
+                .remove(CLOUDFLARE_API_TOKEN_CIPHER)
+                .remove(CLOUDFLARE_API_TOKEN_IV)
+                .commit();
+        if (!removed) throw new IOException("Could not remove the saved Cloudflare credentials.");
+    }
+
     public static void clear(Context context) {
         context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit().clear().apply();
         try {
@@ -83,6 +154,33 @@ public final class BridgeCredentialStore {
             store.load(null);
             if (store.containsAlias(KEY_ALIAS)) store.deleteEntry(KEY_ALIAS);
         } catch (Exception ignored) { }
+    }
+
+    private static EncryptedValue encrypt(String aadText, String value) throws Exception {
+        byte[] plaintext = value.getBytes(StandardCharsets.UTF_8);
+        try {
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey());
+            cipher.updateAAD(aadText.getBytes(StandardCharsets.UTF_8));
+            return new EncryptedValue(cipher.doFinal(plaintext), cipher.getIV());
+        } finally {
+            Arrays.fill(plaintext, (byte) 0);
+        }
+    }
+
+    private static final class EncryptedValue {
+        final byte[] ciphertext;
+        final byte[] iv;
+
+        EncryptedValue(byte[] ciphertext, byte[] iv) {
+            this.ciphertext = ciphertext;
+            this.iv = iv;
+        }
+
+        void clear() {
+            Arrays.fill(ciphertext, (byte) 0);
+            Arrays.fill(iv, (byte) 0);
+        }
     }
 
     private static void save(Context context, String cipherKey, String ivKey, String aadText, String value) throws Exception {

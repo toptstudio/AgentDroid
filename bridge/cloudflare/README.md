@@ -31,7 +31,7 @@ The Android app then performs the provisioning directly through the Cloudflare H
 6. Calls `/api/health` to verify the Worker, schema and secret.
 7. Saves the Worker URL, stores the control credential encrypted and pairs this phone automatically.
 
-No computer, Node.js, npm installation, Wrangler login, manual database ID edit, `openssl`, `wrangler secret put` or separate `wrangler deploy` command is required. The API token is used only during the deployment, held in memory and not saved in app preferences or sent to the Worker.
+No computer, Node.js, npm installation, Wrangler login, manual database ID edit, `openssl`, `wrangler secret put` or separate `wrangler deploy` command is required. After successful access verification, the Account ID and API token are saved on this phone using Android Keystore-backed AES-GCM encryption. They are not stored as plaintext preferences or sent to the Worker; revoke the Cloudflare token at any time to invalidate the saved credential.
 
 Cloudflare may apply account-plan usage limits or charges. Keep AgentDroid open until deployment and device pairing finish. The phone must be online during provisioning.
 
