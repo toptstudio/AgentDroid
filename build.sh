@@ -115,7 +115,7 @@ mkdir -p "$GEN_DIR" "$OBJ_DIR" "$BIN_DIR" "$DEX_DIR" "$REPORT_DIR" "$R8_REPORT_D
 
 printf '\n[1/5] Compile and link Android resources\n'
 "$AAPT2" compile --dir "$PROJECT_DIR/res" -o "$GEN_DIR/compiled-res.zip"
-"$AAPT2" link -I "$ANDROID_JAR" --manifest "$PROJECT_DIR/AndroidManifest.xml" \
+"$AAPT2" link -I "$ANDROID_JAR" --manifest "$PROJECT_DIR/AndroidManifest.xml" --replace-version \
     --java "$GEN_DIR" --min-sdk-version 23 --target-sdk-version "$ANDROID_API_LEVEL" \
     --version-code "$APP_VERSION_CODE" --version-name "$APP_VERSION_NAME" \
     -o "$BIN_DIR/resources.apk" "$GEN_DIR/compiled-res.zip"
