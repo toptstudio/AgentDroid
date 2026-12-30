@@ -1,7 +1,6 @@
 package studio.topt.agentdroid.bridge;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.content.res.AssetManager;
 
 import org.json.JSONArray;
@@ -25,7 +24,6 @@ import okhttp3.Response;
 public final class CloudflareProvisioner {
     private static final String API = "https://api.cloudflare.com/client/v4";
     private static final String PREFS = "agentdroid_settings";
-    private static final String WORKER_NAME_KEY = "signal_cloudflare_worker_name";
     private static final String[] MIGRATIONS = {
             "0001_init.sql",
             "0002_connection_approval.sql",
