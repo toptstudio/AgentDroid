@@ -42,7 +42,7 @@ if [[ ! -s "$CLOUDFLARE_BUNDLE_DIR/worker.mjs" ]]; then
     need npm
     printf 'Bundling the Cloudflare Signal Worker for in-app hosting...\n'
     (cd "$PROJECT_DIR/bridge/cloudflare" && npm install && npm run bundle)
-    mapfile -t WORKER_BUNDLES < <(find "$CLOUDFLARE_BUNDLE_DIR" -maxdepth 1 -type f \\( -name '*.js' -o -name '*.mjs' \\) ! -name '*.map' -print)
+    mapfile -t WORKER_BUNDLES < <(find "$CLOUDFLARE_BUNDLE_DIR" -maxdepth 1 -type f \( -name '*.js' -o -name '*.mjs' \) ! -name '*.map' -print)
     [[ ${#WORKER_BUNDLES[@]} -eq 1 ]] || {
         fail "Expected one bundled Cloudflare Worker entry point, found ${#WORKER_BUNDLES[@]}."
     }
