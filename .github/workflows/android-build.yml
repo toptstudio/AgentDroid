@@ -83,8 +83,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           KEYSTORE="$GITHUB_WORKSPACE/apk/signing/agentdroid-debug.keystore"
-          test -s "$KEYSTORE"
-          keytool -list -keystore "$KEYSTORE" -storetype PKCS12 -storepass android -alias androiddebugkey >/dev/null
+          base64 --decode "$GITHUB_WORKSPACE/apk/signing/agentdroid-debug.keystore.b64" > "$KEYSTORE"
+          keytool -list -keystore "$KEYSTORE" -storetype PKCS12 -storepass android -alias androiddebugkey
           echo "SIGNING_KEYSTORE=$KEYSTORE" >> "$GITHUB_ENV"
           echo "AIBROWSER_KEYSTORE_PASS=android" >> "$GITHUB_ENV"
           echo "KEYSTORE_ALIAS=androiddebugkey" >> "$GITHUB_ENV"
