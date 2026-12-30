@@ -3,12 +3,13 @@
     <!-- Deny HTTP by default. Only exact loopback hosts are allowed below. -->
     <base-config cleartextTrafficPermitted="false" />
 
-    <!-- Local on-device development/test pages only; no LAN or public HTTP hosts. -->
+    <!-- Loopback plus this explicitly approved local development server; all other LAN and public HTTP hosts stay blocked. -->
     <domain-config cleartextTrafficPermitted="true">
         <domain>localhost</domain>
         <domain>127.0.0.1</domain>
         <domain>[::1]</domain>
         <domain>ip6-localhost</domain>
+        <domain>192.168.0.100</domain>
     </domain-config>
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="true">workers.dev</domain>

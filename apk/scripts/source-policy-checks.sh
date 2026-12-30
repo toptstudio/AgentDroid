@@ -111,8 +111,8 @@ if ! grep -q 'android:networkSecurityConfig="@xml/network_security_config"' "$AP
     exit 1
 fi
 
-# Keep HTTP strictly limited to the device's loopback endpoints. A Network Security
-# Config overrides android:usesCleartextTraffic on Android 7.0 and later.
+# Keep HTTP strictly limited to loopback plus the explicitly approved LAN test host.
+# A Network Security Config overrides android:usesCleartextTraffic on Android 7.0 and later.
 python3 - "$APK_ROOT/res/xml/network_security_config.xml" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
@@ -131,17 +131,20 @@ allow_configs = [
     config for config in configs
     if config.get("cleartextTrafficPermitted") == "true"
 ]
-expected_loopback = {"localhost", "127.0.0.1", "[::1]", "ip6-localhost"}
+expected_cleartext_hosts = {
+    "localhost", "127.0.0.1", "[::1]", "ip6-localhost",
+    "192.168.0.100",
+}
 if len(allow_configs) != 1:
-    raise SystemExit("Only one cleartext-allowed domain config is permitted (loopback only).")
-actual_loopback = {
+    raise SystemExit("Only one cleartext-allowed domain config is permitted.")
+actual_cleartext_hosts = {
     (domain.text or "").strip().lower()
     for domain in allow_configs[0].findall("domain")
 }
-if actual_loopback != expected_loopback:
+if actual_cleartext_hosts != expected_cleartext_hosts:
     raise SystemExit(
-        "Cleartext exceptions must be exactly loopback hosts; got: "
-        + ", ".join(sorted(actual_loopback))
+        "Cleartext exceptions must be exactly loopback plus 192.168.0.100; got: "
+        + ", ".join(sorted(actual_cleartext_hosts))
     )
 
 for config in configs:
@@ -155,7 +158,7 @@ for config in configs:
         if config.find("pin-set") is None:
             raise SystemExit("Cloudflare HTTPS endpoints must retain certificate pinning.")
 
-print("Network security checks passed: only exact loopback hosts permit HTTP.")
+print("Network security checks passed: loopback and 192.168.0.100 are the only HTTP exceptions.")
 PY
 python3 - "$APK_ROOT/res/drawable/ic_lock_open.xml" <<'PY'
 import sys
