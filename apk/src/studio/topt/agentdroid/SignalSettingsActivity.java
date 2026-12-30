@@ -124,7 +124,7 @@ public final class SignalSettingsActivity extends Activity {
         cloudflareCustomHostname = field("signal.example.com", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         cloudflareCustomHostname.setSingleLine(true);
         hostingCard.addView(cloudflareCustomHostname, matchWrap());
-        TextView hostnameNote = text("Use a hostname inside an active zone already listed in Cloudflare Websites, such as signal.example.com. Cloudflare creates its DNS record and HTTPS certificate. Do not enter a workers.dev address here.");
+        TextView hostnameNote = text("Use a dedicated subdomain inside an active zone listed in Cloudflare Websites, such as signal.example.com. This hostname sends all its paths to the Worker, so do not use your main website hostname or one with an existing CNAME. Cloudflare creates the DNS record and HTTPS certificate. Do not enter a workers.dev address here.");
         hostnameNote.setTextColor(secondary);
         hostnameNote.setTextSize(12);
         hostingCard.addView(hostnameNote);
