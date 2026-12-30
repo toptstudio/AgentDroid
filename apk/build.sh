@@ -49,6 +49,12 @@ if [[ ! -s "$CLOUDFLARE_BUNDLE_DIR/worker.mjs" ]]; then
     }
     cp "${WORKER_BUNDLES[0]}" "$CLOUDFLARE_BUNDLE_DIR/worker.mjs"
 fi
+need node
+if [[ ! -d "$PROJECT_ROOT/bridge/cloudflare/node_modules/esbuild" ]]; then
+    need npm
+    printf 'Installing Wrangler build dependencies for embedded JavaScript minification...\n'
+    (cd "$PROJECT_ROOT/bridge/cloudflare" && npm install)
+fi
 [[ -n "$SDK_ROOT" ]] || fail 'Set ANDROID_SDK_ROOT or ANDROID_HOME to an installed Android SDK.'
 ANDROID_JAR="${ANDROID_JAR:-$SDK_ROOT/platforms/android-${ANDROID_API_LEVEL}/android.jar}"
 BUILD_TOOLS_DIR="$SDK_ROOT/build-tools/$ANDROID_BUILD_TOOLS_VERSION"
@@ -149,8 +155,16 @@ printf '\n[1/5] Compile and link Android resources\n'
     --version-code "$APP_VERSION_CODE" --version-name "$APP_VERSION_NAME" \
     -A "$GEN_DIR/assets" -o "$BIN_DIR/resources.apk" "$GEN_DIR/compiled-res.zip"
 
-printf '\n[2/5] Compile Java sources\n'
-mapfile -d '' JAVA_SOURCES < <(find "$PROJECT_DIR/src" "$GEN_DIR" -type f -name '*.java' -print0)
+printf '\n[2/5] Compile Java sources with minified embedded page scripts\n'
+MINIFIED_SOURCE_DIR="$GEN_DIR/minified-src/studio/topt/agentdroid/browser"
+MINIFIED_PAGE_INSPECTOR="$MINIFIED_SOURCE_DIR/PageInspector.java"
+mkdir -p "$MINIFIED_SOURCE_DIR"
+node "$PROJECT_DIR/scripts/minify-page-inspector.js" \
+    "$PROJECT_DIR/src/studio/topt/agentdroid/browser/PageInspector.java" \
+    "$MINIFIED_PAGE_INSPECTOR" \
+    "$PROJECT_ROOT/bridge/cloudflare"
+mapfile -d '' JAVA_SOURCES < <(find "$PROJECT_DIR/src" "$GEN_DIR" -type f -name '*.java' \
+    ! -path "$PROJECT_DIR/src/studio/topt/agentdroid/browser/PageInspector.java" -print0)
 [[ ${#JAVA_SOURCES[@]} -gt 0 ]] || fail 'No Java source files found.'
 javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options \
     -classpath "$ANDROID_JAR:$DEPENDENCY_CLASSPATH" -d "$OBJ_DIR" "${JAVA_SOURCES[@]}"
