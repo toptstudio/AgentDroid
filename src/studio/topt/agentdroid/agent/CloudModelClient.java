@@ -21,7 +21,7 @@ public final class CloudModelClient {
     }
 
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
-    private static final int MAX_RESPONSE_CHARS = 2000000;
+    private static final int MAX_RESPONSE_CHARS = 512000;
 
     private CloudModelClient() { }
 
@@ -137,6 +137,8 @@ public final class CloudModelClient {
         payload.put("tools", tools);
         payload.put("tool_choice", "auto");
         payload.put("parallel_tool_calls", false);
+        payload.put("max_tool_calls", 2);
+        payload.put("max_output_tokens", 2400);
         return payload;
     }
 
@@ -190,6 +192,18 @@ public final class CloudModelClient {
     }
 
     private static String extractResponsesOutput(JSONObject root) throws Exception {
+        String status = root.optString("status", "completed");
+        if ("incomplete".equals(status)) {
+            JSONObject details = root.optJSONObject("incomplete_details");
+            String reason = details == null ? "unknown reason" : details.optString("reason", "unknown reason");
+            throw new IllegalStateException("The model response was incomplete (" + reason + "). Reduce the task scope and retry.");
+        }
+        if ("failed".equals(status)) {
+            JSONObject error = root.optJSONObject("error");
+            String message = error == null ? "The Responses API request failed." : error.optString("message", "The Responses API request failed.");
+            throw new IllegalStateException(message);
+        }
+
         JSONArray output = root.optJSONArray("output");
         if (output == null) throw new IllegalStateException("The Responses API returned no output items.");
 
@@ -217,7 +231,11 @@ public final class CloudModelClient {
             if (parts == null) continue;
             for (int p = 0; p < parts.length(); p++) {
                 JSONObject part = parts.optJSONObject(p);
-                if (part == null || !"output_text".equals(part.optString("type"))) continue;
+                if (part == null) continue;
+                if ("refusal".equals(part.optString("type"))) {
+                    throw new IllegalStateException("The model declined this request: " + part.optString("refusal", "request refused"));
+                }
+                if (!"output_text".equals(part.optString("type"))) continue;
                 String partText = part.optString("text", "");
                 if (!partText.isEmpty() && text.indexOf(partText) < 0) {
                     if (text.length() > 0) text.append("\n");
