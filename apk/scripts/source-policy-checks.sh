@@ -167,10 +167,52 @@ if ! java_has "$CREDENTIAL_STORE" 'readCloudflareApiToken(Context context)'; the
     echo 'Saved Cloudflare API tokens must be restored by the credential store.' >&2
     exit 1
 fi
-if grep -nE 'accessUrl[.]setText[(].*(/secret=|saved|controlCode|privateUrl|[+][[:space:]]*code)' "$SIGNAL_SETTINGS"; then
-    echo 'Private Signal URL material must never be rendered in a TextView; build it only for an explicit copy action.' >&2
-    exit 1
-fi
+python3 - "$SIGNAL_SETTINGS" <<'PY'
+import re
+import sys
+
+source = open(sys.argv[1], encoding="utf-8").read()
+pattern = re.compile(r"accessUrl\s*\.\s*setText\s*\(")
+
+def extract_argument(start):
+    depth = 1
+    index = start
+    quote = None
+    while index < len(source):
+        char = source[index]
+        if quote:
+            if char == "\\":
+                index += 2
+                continue
+            if char == quote:
+                quote = None
+        elif char in ('"', "'"):
+            quote = char
+        elif source.startswith("//", index):
+            end = source.find("\n", index + 2)
+            index = len(source) if end < 0 else end
+            continue
+        elif source.startswith("/*", index):
+            end = source.find("*/", index + 2)
+            index = len(source) if end < 0 else end + 2
+            continue
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return source[start:index].strip()
+        index += 1
+    raise SystemExit("Unclosed accessUrl.setText call.")
+
+calls = list(pattern.finditer(source))
+for call in calls:
+    argument = extract_argument(call.end())
+    if not (argument.startswith('"') and argument.endswith('"')):
+        raise SystemExit("Private Signal URL material must never be rendered in a TextView.")
+    if re.search(r"(?i)(/secret=|controlCode|privateUrl|deviceToken|session=)", argument):
+        raise SystemExit("Private Signal URL material must never be rendered in a TextView.")
+PY
 if grep -n 'redactedPrivateUrl' "$SIGNAL_SETTINGS"; then
     echo 'Remove masked private URL previews from Signal UI.' >&2
     exit 1
