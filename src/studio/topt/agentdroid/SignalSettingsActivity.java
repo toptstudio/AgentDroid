@@ -342,13 +342,12 @@ public final class SignalSettingsActivity extends Activity {
         try {
             String saved = BridgeCredentialStore.readControlCode(this);
             if (saved.length() == 12) {
-                controlCode.setText(saved);
                 String base = SignalBridgeClient.normalizeBaseUrl(baseUrl.getText().toString());
                 if (base != null) accessUrl.setText(redactedPrivateUrl(base));
                 String deviceToken = BridgeCredentialStore.readDeviceToken(this);
                 status.setText(deviceToken.isEmpty()
-                        ? "A 12-digit control code is stored encrypted. This phone still needs pairing."
-                        : "PAIRED · Device credential is stored encrypted on this phone.");
+                        ? "A private control code is stored encrypted. Generate or enter a code to pair this phone."
+                        : "PAIRED · Private URL code and device credential are stored encrypted on this phone.");
                 if (workerStatus != null) workerStatus.setText("Saved Worker URL found. Test the connection to check its deployment and D1 database.");
             }
         } catch (Exception e) {
