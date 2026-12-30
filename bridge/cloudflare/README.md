@@ -14,7 +14,8 @@ Prerequisites: Cloudflare account, Node.js/npm and Wrangler.
 6. Create a long random pairing secret of at least 24 characters and set it with npx wrangler secret put SETUP_CODE.
 7. Deploy with npx wrangler deploy.
 8. Copy the deployed HTTPS Worker URL.
-9. In AgentDroid > Signal, enter the Worker URL and SETUP_CODE. Generate or manually enter exactly 12 decimal digits, then pair.
+9. In AgentDroid > Signal, enter the Worker URL and tap Test Worker connection. The check confirms the Worker, D1 database and SETUP_CODE status.
+10. Enter the same SETUP_CODE used in step 6. Generate or manually enter exactly 12 decimal digits, then pair.
 
 The SETUP_CODE is not the 12-digit control code or the 20-digit approval challenge. Never share SETUP_CODE with ChatGPT. When pairing succeeds, the app stores the 12-digit control code and a fresh 256-bit device token encrypted using Android Keystore. D1 stores a server-keyed HMAC digest of the control code, a SHA-256 digest of the device token and a limited handset profile (manufacturer/model, Android release/API level and app version). No serial, IMEI or Android ID is collected.
 
@@ -36,6 +37,9 @@ The root route returns a generic 404.
 The challenge proves that the requester who opened the URL received the matching value; it does not cryptographically prove that the requester is ChatGPT. The owner must only accept a request they just initiated.
 
 ## Routes
+
+- GET /api/health — public deployment check. Returns only Worker, D1 and pairing-secret readiness; it does not expose credentials or device data. Use AgentDroid > Signal > Test Worker connection.
+- The public root route intentionally returns a generic 404. Do not use the root URL as a health check.
 
 The root project file [AGENTDROID_CONTROL.md](../../AGENTDROID_CONTROL.md) is the authoritative operator contract. It contains the exact URL grammar and instructions for ChatGPT.
 
