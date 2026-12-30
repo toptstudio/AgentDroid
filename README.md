@@ -6,7 +6,7 @@
 **Version:** `0.3.5` (version code `8`)  
 **Language:** Java
 
-AgentDroid is an Android browser with a separate AI-agent workspace. It combines local page inspection, browser diagnostics and guarded browser actions with an optional OpenAI-compatible model endpoint. The Android app validates each supported action before executing it; a model response is a proposal, not privileged code.
+AgentDroid is an Android browser with an on-device browser workspace, page inspection, diagnostics and guarded local actions. It also supports a separate owner-approved HTTPS Signal bridge for remote AI assistants. The direct model-provider connector, model settings dialog and provider API-key storage have been removed from the app.
 
 ## Project structure
 
@@ -48,12 +48,8 @@ AgentDroid/
 - Browser diagnostics for JavaScript console errors, main-frame navigation errors, HTTP errors and TLS certificate failures.
 - WebView renderer crash recovery with bounded automatic reloads, renewed per-origin JavaScript consent and explicit Safe Browsing back-to-safety handling.
 - Local agent actions for navigation, back/forward, reload, scrolling, text search and page auditing.
-- Direct OpenAI connections use the Responses API with built-in web search and a strict `browser_action` function tool. Other compatible providers continue to use Chat Completions.
-- Default OpenAI model: `gpt-6.3-astra`; custom model names remain configurable.
 - Same-origin crawler is read-only (GET), capped at five HTML pages and one link depth, and never fetches external origins.
-- Model endpoint responses are size-limited, redirects are disabled and remote endpoints require HTTPS.
-- Provider API keys are encrypted using Android Keystore with AES-GCM.
-- Page-context sharing is disabled by default. Enabling it requires an explicit confirmation and saving the setting; every cloud-model step rechecks the consent state.
+- The in-app model-provider connector, configuration dialog and provider API-key storage were removed. Owner-approved remote Signal requests remain a separate feature.
 - The paired AgentDroid handset reports its manufacturer/model, Android release and app version to the authenticated Worker. Incoming requester-device labels are best-effort User-Agent inferences, not identity proof; no serial, IMEI or Android ID is collected.
 - No native JavaScript bridge is exposed to untrusted websites.
 - Sensitive form fields and common consequential actions are refused by the initial action executor.
@@ -106,14 +102,12 @@ This debug key is publicly stored in the repository for repeatable development b
 
 ## Security and privacy
 
-- Page data is sent to a cloud model only when the user explicitly enables page-context sharing.
-- The API key is encrypted with Android Keystore-backed AES-GCM.
+- AgentDroid no longer stores model-provider API keys or sends page snapshots to an in-app model-provider endpoint. The separate Signal bridge remains owner-approved and uses its own encrypted device credentials.
 - Website JavaScript cannot invoke a native Android interface through this app.
 - TLS certificate errors are cancelled; there is no certificate-error bypass.
 - Website camera, microphone and other WebView runtime permission requests are denied by default.
 - Website content is untrusted data and must never be treated as agent instructions.
 - The crawler is GET-only, stays on the current origin, is capped at five HTML pages and one link depth, and strips forms, scripts, hidden elements and common secret-bearing URL parameters.
-- AI page-context sharing remains opt-in. Do not enable it on sensitive pages or sites you do not trust.
 
 The Signal connection history shows the remote requester's IP, browser and best-effort device label, separately from the AgentDroid handset profile. Device model details are visible to an approved session only; browser User-Agent strings can be spoofed or omit exact models.
 

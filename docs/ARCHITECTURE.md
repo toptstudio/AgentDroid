@@ -2,65 +2,68 @@
 
 ## Runtime ownership
 
-The Android process owns the browser surface, page inspector, diagnostic log, action executor, optional model connector and encrypted provider credentials. The model proposes one bounded action at a time. Android validates that action, executes it locally, then obtains a fresh page snapshot before requesting another step.
+The Android process owns the browser surface, page inspector, diagnostic log, local action executor and WebView lifecycle. Browser navigation, history, reload, scrolling, text search, inspection, audit and same-origin crawling run on the device. A separate HTTPS Signal bridge supports owner-approved remote requests through Cloudflare Worker and D1.
 
 ## Data flow
 
 ```text
-User task
+Local user task
    |
    v
 Android task coordinator
-   +-- Local page inspection and heuristics
-   +-- Optional model request (only after explicit consent)
-   +-- Action allowlist and policy checks
+   +-- Local browser actions
+   +-- DOM inspection and heuristic audit
+   +-- Same-origin GET-only crawl
           |
           v
      WebView controller
           |
           v
      Untrusted website
-          |
-          +-- Sanitized page snapshot and browser diagnostics
-                  |
-                  v
-             Android agent coordinator
+
+Remote AI request
+   |
+   v
+Private Signal URL and one-time owner approval
+   |
+   v
+Cloudflare Worker + D1
+   |
+   v
+Android Signal polling and guarded local executor
 ```
 
 ## Components
 
-- `MainActivity`: browser/agent interface, WebView lifecycle (including renderer recovery and Safe Browsing handling), settings and task orchestration.
+- `MainActivity`: browser/agent interface, local task routing, WebView lifecycle, theme selection and settings navigation.
 - `PageInspector`: live DOM snapshot, sanitized HTML, headings, links, buttons, images, form labels, layout/CSS hints and heuristic page audit.
 - `DiagnosticLog`: bounded in-memory browser diagnostic events.
 - `AgentActionExecutor`: local validation and execution for navigation, history, scrolling, click, type and text search.
-- `CloudModelClient`: optional OpenAI Responses API with bounded web-search tool calls and output, explicit incomplete/refusal handling, plus Chat Completions compatibility, timeouts, bounded response bodies and HTTPS enforcement for remote endpoints.
-- `SecretStore`: API-key storage using an Android Keystore key and AES-GCM authenticated encryption.
+- `SignalBridgeClient`: authenticated HTTPS polling and result transport for the separate owner-approved Signal bridge.
+- `BridgeCredentialStore`: Android Keystore-backed storage for private bridge credentials.
+- `LegacyModelSettingsCleanup`: one-time removal of the old in-app model endpoint, sharing preference and encrypted provider API key.
 - `DeviceProfile`: reports the handset manufacturer/model, Android release/API level and AgentDroid app version; it excludes hardware-unique identifiers.
 
 ## Action policy
 
-Supported model actions are `navigate`, `back`, `forward`, `reload`, `scroll_down`, `scroll_up`, `click`, `type`, `find_text`, `inspect`, `done` and `ask_user`.
-
-The local executor validates URL schemes, selector and text sizes, input type, visibility, disabled state and common consequential form/button wording. Password, file, hidden, authentication, payment and one-time-code-like fields are blocked; actions such as approval, authorization, account changes, payment, deletion and publication are reserved for the owner. This is a conservative first policy layer, not a complete semantic classifier; it must not be treated as a guarantee that every website action is harmless.
+Local actions are validated before execution. The executor validates URL schemes, selector and text sizes, input type, visibility, disabled state and common consequential form/button wording. Password, file, hidden, authentication, payment and one-time-code-like fields are blocked; actions such as approval, authorization, account changes, payment, deletion and publication are reserved for the owner. This is a conservative first policy layer, not a complete semantic classifier; it must not be treated as a guarantee that every website action is harmless.
 
 ## Browser inspection limits
 
-The inspector queries the active DOM through `evaluateJavascript`; it does not expose an Android `JavascriptInterface` to page scripts. Form values are removed from the captured HTML clone. The resulting snapshot is bounded before any optional cloud-model request.
-
-The inspector can see only content available in the live page DOM and stylesheets that the browser permits it to read. It is not equivalent to Chrome DevTools Protocol and does not provide server-side source code, full network traffic, source maps or breakpoints.
+The inspector queries the active DOM through `evaluateJavascript`; it does not expose an Android `JavascriptInterface` to page scripts. Form values are removed from the captured HTML clone. The inspector can see only content available in the live page DOM and stylesheets that the browser permits it to read. It is not equivalent to Chrome DevTools Protocol and does not provide server-side source code, full network traffic, source maps or breakpoints.
 
 ## Security boundaries
 
 - Website content is untrusted input and never becomes system instructions.
-- Page context is shared with a cloud model only after the user explicitly enables the setting, confirms its warning and saves it; `MainActivity` checks the preference before every model step.
-- The Android handset profile is sent only over the device-token-authenticated HTTPS bridge. Remote requester device labels are derived from untrusted User-Agent strings and are shown as estimates.
-- Provider credentials are encrypted with Android Keystore AES-GCM.
-- Remote model endpoints must use HTTPS; plain HTTP is restricted to a loopback endpoint with no API key.
+- The in-app model-provider connector and page-context sharing configuration are not included.
+- The private Signal URL code only starts a connection request; each new requester must pass a separate one-time owner approval challenge.
+- Signal device tokens and Cloudflare credentials are encrypted with Android Keystore-backed storage.
+- The handset profile is sent only over the device-token-authenticated HTTPS bridge. Requester-device labels are estimates derived from untrusted User-Agent strings.
 - TLS certificate failures are cancelled, not bypassed.
 - Safe Browsing hits navigate back to safety; a terminated WebView renderer is removed and recreated with bounded reload attempts.
 - WebView local file/content access is disabled and mixed content is blocked.
 - Native JavaScript bridges and WebView debugging are disabled.
-- The initial executor refuses credentials and common consequential actions.
+- The local executor refuses credentials and common consequential actions.
 
 ## Planned engineering milestones
 

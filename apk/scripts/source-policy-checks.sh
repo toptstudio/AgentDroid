@@ -84,6 +84,28 @@ CREDENTIAL_STORE="$APK_ROOT/src/studio/topt/agentdroid/security/BridgeCredential
 MAIN_ACTIVITY="$APK_ROOT/src/studio/topt/agentdroid/MainActivity.java"
 PAGE_INSPECTOR="$APK_ROOT/src/studio/topt/agentdroid/browser/PageInspector.java"
 SIGNAL_CLIENT="$APK_ROOT/src/studio/topt/agentdroid/bridge/SignalBridgeClient.java"
+if ! java_has "$MAIN_ACTIVITY" 'navigationButton(R.drawable.ic_settings,"Open settings")' || ! java_has "$MAIN_ACTIVITY" 'new Intent(MainActivity.this,SignalSettingsActivity.class)' || ! java_has "$MAIN_ACTIVITY" 'R.drawable.ic_theme_auto' || ! java_has "$MAIN_ACTIVITY" 'R.drawable.ic_theme_light' || ! java_has "$MAIN_ACTIVITY" 'R.drawable.ic_theme_dark' || ! java_has "$SIGNAL_SETTINGS" 'addHeader(root,"Settings","APP SETTINGS")'; then
+    echo 'Settings navigation and the three explicit appearance modes must remain available.' >&2
+    exit 1
+fi
+if grep -En 'CloudModelClient|SecretStore|showModelSettings|settingsField|PREF_ENDPOINT|PREF_MODEL|PREF_SHARE|MODEL_SYSTEM_PROMPT|model_endpoint|model_name|share_page_context' "$MAIN_ACTIVITY"; then
+    echo 'The in-app model-provider settings and key path must stay removed.' >&2
+    exit 1
+fi
+for removed in "$APK_ROOT/src/studio/topt/agentdroid/agent/CloudModelClient.java" "$APK_ROOT/src/studio/topt/agentdroid/security/SecretStore.java" "$APK_ROOT/res/drawable/ic_signal.xml" "$APK_ROOT/res/drawable/ic_theme.xml"; do
+    if [[ -e "$removed" ]]; then
+        echo "Obsolete model or Wi-Fi UI resource remains: $removed" >&2
+        exit 1
+    fi
+done
+for icon in ic_theme_auto.xml ic_theme_light.xml ic_theme_dark.xml; do
+    [[ -s "$APK_ROOT/res/drawable/$icon" ]] || { echo "Appearance icon is missing: $icon" >&2; exit 1; }
+done
+if ! java_has "$APK_ROOT/src/studio/topt/agentdroid/LegacyModelSettingsCleanup.java" 'remove("model_endpoint").remove("model_name").remove("share_page_context")' || ! java_has "$APK_ROOT/src/studio/topt/agentdroid/LegacyModelSettingsCleanup.java" 'SECURE_PREFS="agentdroid_secure"' || ! java_has "$MAIN_ACTIVITY" 'LegacyModelSettingsCleanup.run(this)'; then
+    echo 'Legacy model settings and encrypted provider keys must be cleared on upgrade.' >&2
+    exit 1
+fi
+
 if ! java_has "$CLOUDFLARE_PROVISIONER" '"/user/tokens/verify"'; then
     echo 'Cloudflare deployment must verify the API token before provisioning resources.' >&2
     exit 1
@@ -335,10 +357,7 @@ if java_has "$MAIN_ACTIVITY" 'response.proceed()'; then
     echo 'Safe Browsing must never proceed past a flagged destination.' >&2
     exit 1
 fi
-if ! grep -Eq '"max_tool_calls",[[:space:]]*2' "$APK_ROOT/src/studio/topt/agentdroid/agent/CloudModelClient.java"; then
-    echo 'Built-in model tool calls must have a bounded per-response limit.' >&2
-    exit 1
-fi
+
 if ! java_has "$CLOUDFLARE_PROVISIONER" 'public static String enableAiCrawling' \
         || ! java_has "$CLOUDFLARE_PROVISIONER" '"/zones/" + zoneId + "/bot_management"' \
         || ! java_has "$CLOUDFLARE_PROVISIONER" '"/zones?name=" + zoneName'; then
