@@ -416,7 +416,6 @@ public final class MainActivity extends Activity {
                 pageProgress.setProgress(100);
                 pageProgress.setVisibility(View.INVISIBLE);
                 setBrowserReady(true, "Website loaded");
-                if (!isJavaScriptEnabledForCurrentPage()) return;
             }
 
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
@@ -1569,13 +1568,6 @@ public final class MainActivity extends Activity {
                     || AgentActionExecutor.looksLikeWebAddress(candidate))) return candidate;
         }
         return null;
-    }
-
-    private String shortUrl(String url) {
-        if (url == null) return "";
-        int schemeEnd = url.indexOf("://");
-        String value = schemeEnd >= 0 ? url.substring(schemeEnd + 3) : url;
-        return value.length() > 68 ? value.substring(0, 65) + "…" : value;
     }
 
     @Override
