@@ -148,6 +148,8 @@ The app's approval dialog shows the source IP, raw browser User-Agent and a best
 
 No arbitrary shell, arbitrary JavaScript, native JavaScript bridge, password entry, payments, purchases, deletions, publishing, form submission, file access or unrestricted device control is exposed by ASUP.
 
+Phone-side model automation is bounded to seven sequential browser-action steps per task. Each OpenAI Responses API reply is limited to two built-in tool calls and a bounded output budget. These limits reduce runaway work; the Android app still validates every action locally and can stop a task at any time.
+
 The Android crawler is read-only: same-origin GET requests, at most five HTML pages and one link depth. It excludes external origins, forms, script/style content, hidden fields and common secret-bearing URL parameters.
 
 ## 7. HTML collection modes
@@ -157,7 +159,7 @@ The Android crawler is read-only: same-origin GET requests, at most five HTML pa
 - **headless_markdown**: managed Chrome renders the public URL and extracts Markdown.
 - **headless_open / headless_snapshot / headless_click**: use a Puppeteer-controlled Browser Run session scoped to one approved ASUP connection. The browser stays available for up to 15 minutes of inactivity; the ASUP approval itself still expires after 12 hours. `headless_open` creates the page and lists buttons; `headless_snapshot` lists the current page's buttons; `headless_click` requires one exact, unique, visible button label encoded as Base64URL. Opening a different hostname creates a new guarded browser session and discards the previous site's page state. Browser Run hostname guardrails limit requests to that site's host/subdomains and common CDN hostnames.
 
-The interactive command refuses ambiguous or hidden labels, disabled buttons, form buttons, submission controls and labels associated with consequential operations such as payment, purchase, delete, send, publish, authorization, approval, acceptance, rejection or account disconnection. It does not execute caller-supplied JavaScript or fill credentials. A normal-looking button can still have unexpected website behavior; inspect the page state and exercise owner judgment.
+The interactive command refuses ambiguous or hidden labels, disabled buttons, form buttons, submission controls and labels associated with consequential operations such as payment, purchase, delete, send, publish, authorization, approval, acceptance, rejection, cancellation, unsubscribe, account changes or disconnection. It does not execute caller-supplied JavaScript or fill credentials. A normal-looking button can still have unexpected website behavior; inspect the page state and exercise owner judgment.
 
 These modes do not retrieve server-side source files, provide complete Chrome DevTools Protocol network captures, expose source maps, or act as an authenticated browser session.
 
