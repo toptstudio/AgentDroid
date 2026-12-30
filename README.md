@@ -37,7 +37,7 @@ AgentDroid/
 - Foreground-only HTTPS command polling for remote `crawl`, `inspect`, `audit`, `diagnostics`, `logs` and sanitized `html` commands.
 - Cloudflare Worker + D1 signal server in `bridge/cloudflare/`, including per-request approval state, rejected-session denial, 12-hour session capabilities, request-ID deduplication and protected result retrieval.
 - Optional hosted headless Chrome HTML/Markdown rendering via Cloudflare Browser Run Quick Actions.
-- Single-file assistant command contract: `AGENTDROID_CONTROL.md`.
+- Owner-authorized remote API reference: `AGENTDROID_CONTROL.md`.
 
 - Android WebView browser with address navigation, history, reload and progress feedback.
 - Responsive browser and agent workspace layout.
@@ -117,4 +117,4 @@ This debug key is publicly stored in the repository for repeatable development b
 
 The Signal connection history shows the remote requester's IP, browser and best-effort device label, separately from the AgentDroid handset profile. Device model details are visible to an approved session only; browser User-Agent strings can be spoofed or omit exact models.
 
-See [AGENTDROID_CONTROL.md](AGENTDROID_CONTROL.md) for the complete ChatGPT URL-control protocol and [bridge/cloudflare/README.md](bridge/cloudflare/README.md) for server deployment. Also see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [apk/BUILD_ENVIRONMENT.md](apk/BUILD_ENVIRONMENT.md) and [SECURITY.md](SECURITY.md).
+See [AGENTDROID_CONTROL.md](AGENTDROID_CONTROL.md) for owner-controlled remote API requirements and [bridge/cloudflare/README.md](bridge/cloudflare/README.md) for server deployment. Also see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [apk/BUILD_ENVIRONMENT.md](apk/BUILD_ENVIRONMENT.md) and [SECURITY.md](SECURITY.md).
