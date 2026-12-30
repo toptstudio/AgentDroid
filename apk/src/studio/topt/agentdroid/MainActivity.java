@@ -231,7 +231,10 @@ public final class MainActivity extends Activity {
         root.addView(brandBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(66)));
 
-        boolean wide = getResources().getConfiguration().screenWidthDp >= 720;
+        int availableWidthDp = getResources().getConfiguration().screenWidthDp;
+        int availableHeightDp = getResources().getConfiguration().screenHeightDp;
+        boolean wide = availableWidthDp >= 720;
+        boolean compactHeight = availableHeightDp < 680;
         LinearLayout split = new LinearLayout(this);
         split.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         split.setPadding(dp(wide ? 12 : 10), dp(10), dp(wide ? 12 : 10), dp(10));
@@ -248,11 +251,11 @@ public final class MainActivity extends Activity {
                     0, ViewGroup.LayoutParams.MATCH_PARENT, 0.36f));
         } else {
             LinearLayout.LayoutParams browserParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.54f);
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, compactHeight ? 0.50f : 0.54f);
             browserParams.bottomMargin = dp(10);
             split.addView(browserPane, browserParams);
             split.addView(agentPane, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.46f));
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, compactHeight ? 0.50f : 0.46f));
         }
         root.addView(split, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
