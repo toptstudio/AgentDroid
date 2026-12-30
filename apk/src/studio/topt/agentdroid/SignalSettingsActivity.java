@@ -97,12 +97,15 @@ public final class SignalSettingsActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(18), dp(16), dp(18), dp(28));
+        int widthDp = getResources().getConfiguration().screenWidthDp;
+        int sidePadding = widthDp >= 840 ? 96 : (widthDp >= 600 ? 42 : (widthDp >= 400 ? 24 : 16));
+        root.setPadding(dp(sidePadding), dp(20), dp(sidePadding), dp(34));
 
         addHeader(root, "Signal settings", "PRIVATE CONNECTIVITY");
         TextView introduction = text("Pair this phone with your HTTPS Worker. Every new browser connection still requires your approval in AgentDroid.");
         introduction.setTextColor(secondary);
         introduction.setTextSize(14);
+        introduction.setLineSpacing(dp(4), 1.02f);
         introduction.setLineSpacing(dp(3), 1f);
         root.addView(introduction, matchWrap());
 
@@ -419,7 +422,7 @@ public final class SignalSettingsActivity extends Activity {
 
         TextView heading = text(title);
         heading.setTextColor(colorTextPrimary());
-        heading.setTextSize(20);
+        heading.setTextSize(22);
         heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         titleBlock.addView(heading);
     }
@@ -427,10 +430,10 @@ public final class SignalSettingsActivity extends Activity {
     private LinearLayout card(LinearLayout parent) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(14), dp(14), dp(14), dp(14));
-        card.setBackground(roundRect(colorSurface(), 16, colorBorder()));
+        card.setPadding(dp(18), dp(16), dp(18), dp(16));
+        card.setBackground(roundRect(colorSurface(), 18, colorBorder()));
         LinearLayout.LayoutParams params = matchWrap();
-        params.topMargin = dp(14);
+        params.topMargin = dp(12);
         parent.addView(card, params);
         return card;
     }
@@ -1437,14 +1440,14 @@ public final class SignalSettingsActivity extends Activity {
     private EditText field(String hint, int inputType) {
         EditText edit = new EditText(this);
         edit.setSingleLine(true);
-        edit.setTextSize(14);
+        edit.setTextSize(15);
         edit.setTextColor(colorTextPrimary());
         edit.setHintTextColor(colorHint());
         edit.setHint(hint);
         edit.setInputType(inputType);
-        edit.setPadding(dp(12), 0, dp(12), 0);
-        edit.setBackground(roundRect(colorField(), 11, colorBorder()));
-        edit.setMinHeight(dp(52));
+        edit.setPadding(dp(14), dp(7), dp(14), dp(7));
+        edit.setBackground(roundRect(colorField(), 13, colorBorder()));
+        edit.setMinHeight(dp(54));
         return edit;
     }
 
