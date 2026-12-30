@@ -105,10 +105,19 @@ jobs:
           fi
           echo "SIGNING_KEYSTORE=$GITHUB_WORKSPACE/signing/agentdroid-release.keystore" >> "$GITHUB_ENV"
 
+      - name: Set monotonic testing build version code
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          APP_VERSION_CODE=$((1000000 + GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))
+          (( APP_VERSION_CODE <= 2100000000 )) || {
+            echo "Testing build version code exceeds Android's allowed maximum." >&2
+            exit 1
+          }
+          printf 'APP_VERSION_CODE=%s\\n' "$APP_VERSION_CODE" >> "$GITHUB_ENV"
+
       - name: Build, shrink, optimize, obfuscate and sign APK
         shell: bash
-        env:
-          APP_VERSION_CODE: ${{ 1000000 + github.run_number * 100 + github.run_attempt }}
         run: bash ./build.sh
 
       - name: Run Java security analysis
@@ -118,8 +127,6 @@ jobs:
 
       - name: Verify APK package identity and signature
         shell: bash
-        env:
-          APP_VERSION_CODE: ${{ 1000000 + github.run_number * 100 + github.run_attempt }}
         run: |
           set -Eeuo pipefail
           APK="release/output/AgentDroid-${APP_VERSION_NAME}.apk"
