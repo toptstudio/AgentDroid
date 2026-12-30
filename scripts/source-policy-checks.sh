@@ -27,4 +27,6 @@ if grep -RIn --include='*.java' -E 'AES/(CBC|ECB)/|DES/|MD5|SHA-1' "$ROOT/src"; 
     exit 1
 fi
 
+bash "$ROOT/scripts/check-version-consistency.sh"
+
 printf 'Source policy checks passed.\n'
