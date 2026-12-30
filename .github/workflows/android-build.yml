@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   security-events: write
 
 concurrency:
@@ -191,3 +191,36 @@ jobs:
       - name: Type-check Worker
         working-directory: bridge/cloudflare
         run: npm run typecheck
+
+  publish-test-prerelease:
+    name: Publish tested APK pre-release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs:
+      - build-and-review
+      - signal-worker-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download verified APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: AgentDroid-${{ github.sha }}
+          path: release-assets
+
+      - name: Publish GitHub pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          APK="release-assets/AgentDroid-0.3.5.apk"
+          test -s "$APK"
+          gh release create "v0.3.5-beta.1" "$APK" \
+            "release-assets/SHA256SUMS.txt" \
+            "release-assets/build-info.txt" \
+            "release-assets/SIGNATURE-VERIFICATION.txt" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "AgentDroid 0.3.5 Beta 1" \
+            --prerelease \
+            --notes "First public test pre-release for AgentDroid 0.3.5. Built by GitHub Actions after Android source-policy checks, CodeQL security-extended analysis, Java security analysis, APK package identity and signature verification, and HTTPS Signal Worker type-check. This is a testing build, not a stable release. Please report installation or runtime issues before wider rollout."
