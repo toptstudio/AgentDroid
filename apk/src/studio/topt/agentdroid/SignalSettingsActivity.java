@@ -124,7 +124,7 @@ public final class SignalSettingsActivity extends Activity {
         cloudflareCustomHostname = field("signal.example.com", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         cloudflareCustomHostname.setSingleLine(true);
         hostingCard.addView(cloudflareCustomHostname, matchWrap());
-        TextView hostnameNote = text("Enter a subdomain inside a root domain already active in Cloudflare Websites, for example agent.toptstudio.xyz (root zone: toptstudio.xyz). AgentDroid creates the subdomain DNS record automatically when it is missing and reuses an existing attachment to its saved Worker. All paths on this dedicated hostname go to the Worker. Do not use an existing CNAME or a hostname assigned to another service. Do not enter a workers.dev address here.");
+        TextView hostnameNote = text("Enter a subdomain inside a root domain already active in Cloudflare Websites, for example agent.toptstudio.xyz (root zone: toptstudio.xyz). Cloudflare creates the managed DNS record automatically. On a retry, AgentDroid can detach the exact hostname binding owned by its generated Worker, remove that generated Worker script, upload the current bundle and attach the hostname again. It never detaches another Worker's domain or deletes D1 data. All paths on this dedicated hostname go to the Worker. Do not use an existing CNAME or a hostname assigned to another service. Do not enter a workers.dev address here.");
         hostnameNote.setTextColor(secondary);
         hostnameNote.setTextSize(12);
         hostingCard.addView(hostnameNote);

@@ -56,11 +56,14 @@ if grep -Fq '"/accounts/" + account + "/workers/subdomain"' "$CLOUDFLARE_PROVISI
     exit 1
 fi
 if ! grep -q 'awaitCustomDomainHealth(baseUrl, listener)' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq '"/accounts/" + account + "/workers/domains?hostname="' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq 'detachOwnWorkerDomain(account, name, hostname, token, listener)' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq 'deleteAgentDroidWorkerScript(account, name, token)' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq 'workerName.matches("agentdroid-[a-f0-9]{12}")' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq 'findExactWorkerDomain(account, hostname, token)' "$CLOUDFLARE_PROVISIONER" \
         || ! grep -Fq 'current instanceof java.net.UnknownHostException' "$CLOUDFLARE_PROVISIONER" \
         || ! grep -Fq 'safeApiOperation(method, path)' "$CLOUDFLARE_PROVISIONER" \
         || ! grep -q '300L' "$CLOUDFLARE_PROVISIONER"; then
-    echo 'Custom-domain hosting must reuse existing Worker attachments and wait for DNS/HTTPS propagation.' >&2
+    echo 'Custom-domain recovery must rebuild only its generated Worker and exact owned domain binding while preserving D1 data.' >&2
     exit 1
 fi
 if grep -Fq '"type", "browser_rendering"' "$CLOUDFLARE_PROVISIONER" \

@@ -29,8 +29,8 @@ The Android app provisions directly through the Cloudflare HTTPS API:
 2. Creates or reuses the app's D1 database and applies its bundled SQL migrations.
 3. Generates a cryptographically random `SETUP_CODE`.
 4. Uploads the Worker with its D1 binding, Browser Run binding and `SETUP_CODE` secret binding.
-5. Checks the Worker Domains API for an existing attachment. If the hostname is already attached to the saved AgentDroid Worker, it reuses that attachment; otherwise it attaches the custom domain. Cloudflare creates the DNS record and issues the HTTPS certificate.
-6. Waits for DNS and HTTPS to become reachable before checking `/api/health`, saving the custom-domain URL and pairing this phone.
+5. Checks for an existing custom-domain binding. If it belongs to the saved AgentDroid Worker, the app detaches that exact binding, deletes only the generated AgentDroid Worker script, uploads the current Worker bundle again, and reattaches the hostname. This forces a clean Worker and custom-domain provisioning cycle when an earlier attempt left an attachment without managed DNS. A domain owned by another Worker is never detached or taken over.
+6. The app reuses the existing D1 database and applies missing migrations without deleting database rows, then waits for DNS and HTTPS before saving the custom-domain URL and pairing this phone.
 
 An existing attachment to a different Worker is never taken over automatically. A conflicting CNAME must be removed or a different subdomain chosen.
 
@@ -86,7 +86,7 @@ Re-pairing replaces the control/device credentials, expires all pending/approved
 
 ## Two-stage approval protocol
 
-The root route returns a generic 404.
+The root route redirects to the public health endpoint.
 
 - GET /secret=12_DIGITS/ starts a new pending approval; it does not grant access or execute a command.
 - The Worker returns a random 20-digit challenge, an approval ID and a per-request 256-bit session URL.
@@ -101,8 +101,8 @@ The challenge proves that the requester who opened the URL received the matching
 
 ## Routes
 
+- GET / — redirects to /api/health so opening the custom-domain URL displays the public service status.
 - GET /api/health — public deployment check. Returns Worker, D1, required-table migration and pairing-secret readiness; it does not expose credentials or device data. Use AgentDroid > Signal > Test Worker connection.
-- The public root route intentionally returns a generic 404. Do not use the root URL as a health check.
 
 The root project file [AGENTDROID_CONTROL.md](../../AGENTDROID_CONTROL.md) is the authoritative operator contract. It contains the exact URL grammar and instructions for ChatGPT.
 

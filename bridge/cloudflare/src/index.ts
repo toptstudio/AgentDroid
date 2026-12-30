@@ -659,6 +659,10 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
 
+    if (path === "/" && request.method === "GET") {
+      return Response.redirect(new URL("/api/health", url), 302);
+    }
+
     if (path === "/") {
       return new Response("Not Found", {
         status: 404,
