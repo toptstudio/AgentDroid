@@ -361,17 +361,23 @@ public final class CloudflareProvisioner {
 
         progress(listener, "Creating a fresh Cloudflare Worker custom-domain attachment and managed DNS record…");
         attachWorkerDomain(account, name, hostname, token);
+        BridgeCredentialStore.saveCloudflareWorkerName(context, name);
 
         String baseUrl = "https://" + hostname;
-        progress(listener, "Waiting for Cloudflare DNS, the HTTPS certificate and D1 health…");
-        JSONObject health = awaitCustomDomainHealth(baseUrl, listener);
-        if (!"ready".equals(health.optString("database"))
+        progress(listener, "Checking Cloudflare DNS, the HTTPS certificate and D1 health from this phone…");
+        JSONObject health = null;
+        try {
+            health = awaitCustomDomainHealth(baseUrl, listener);
+        } catch (Exception healthError) {
+            if (!isPhoneDnsResolutionFailure(healthError)) throw healthError;
+            progress(listener, "Cloudflare has deployed the Worker and attached " + hostname
+                    + ", but Android cannot resolve the hostname yet. Keeping the deployment and pairing secret so this phone can retry pairing after DNS becomes available…");
+        }
+        if (health != null && (!"ready".equals(health.optString("database"))
                 || !"ready".equals(health.optString("schema"))
-                || !"configured".equals(health.optString("pairing_secret"))) {
+                || !"configured".equals(health.optString("pairing_secret")))) {
             throw new IllegalStateException("The Worker was uploaded, but its custom-domain health check is not ready. Check the D1 schema and Browser Run setup in Cloudflare.");
         }
-
-        BridgeCredentialStore.saveCloudflareWorkerName(context, name);
         return new Deployment(name, databaseName, databaseId, baseUrl, setupCode);
     }
 
@@ -519,6 +525,23 @@ public final class CloudflareProvisioner {
                 + ", but the HTTPS health check did not become ready within 5 minutes. Last state: "
                 + lastStage + ". Last error: " + safeNetworkFailure(lastError)
                 + ". Check that toptstudio.xyz is Active in Cloudflare and its registrar nameservers point to Cloudflare. Also check DNSSEC and CAA restrictions. The Worker attachment is retained; retrying will reuse it.", lastError);
+    }
+
+    private static boolean isPhoneDnsResolutionFailure(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof java.net.UnknownHostException) return true;
+            String message = current.getMessage();
+            if (message == null) continue;
+            String normalized = message.toLowerCase(java.util.Locale.ROOT);
+            if (normalized.contains("eai_nodata")
+                    || normalized.contains("no address associated with hostname")
+                    || normalized.contains("unable to resolve host")
+                    || normalized.contains("name or service not known")
+                    || normalized.contains("unknownhost")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String customDomainPendingStage(Throwable error) {

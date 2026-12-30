@@ -1095,16 +1095,29 @@ public final class SignalSettingsActivity extends Activity {
                 final String detail = message;
                 final CloudflareProvisioner.Deployment partial = deployment;
                 runOnUiThread(() -> {
+                    boolean phoneDnsUnavailable = detail.toLowerCase(Locale.ROOT).contains("eai_nodata")
+                        || detail.toLowerCase(Locale.ROOT).contains("unknownhost")
+                        || detail.toLowerCase(Locale.ROOT).contains("no address associated with hostname")
+                        || detail.toLowerCase(Locale.ROOT).contains("unable to resolve host");
                     if (partial != null) {
                         baseUrl.setText(partial.baseUrl);
                         setupCode.setText(partial.setupCode);
                         accessUrl.setText("Private access URL is hidden. Use Copy private URL only when you need the link.");
-                        cloudflareDeployStatus.setText("Worker deployed, but automatic pairing failed: " + detail
-                                + "\nThe generated SETUP_CODE is placed in the pairing field; retry Pair and activate private URL.");
+                        if (phoneDnsUnavailable) {
+                            status.setText("HOSTED · Worker and D1 deployed. This phone's DNS lookup is still pending.");
+                            cloudflareDeployStatus.setText("HOSTED · Cloudflare attached " + partial.baseUrl
+                                    + " and deployed the Worker and D1. Android could not resolve the hostname for automatic pairing. "
+                                    + "Do not deploy again. The generated SETUP_CODE remains in the pairing field; retry Pair and activate private URL after this phone can resolve the hostname.");
+                            cloudflareDeployStatus.setTextColor(colorWarningTitle());
+                        } else {
+                            cloudflareDeployStatus.setText("Worker deployed, but automatic pairing failed: " + detail
+                                    + "\nThe generated SETUP_CODE is placed in the pairing field; retry Pair and activate private URL.");
+                            cloudflareDeployStatus.setTextColor(colorError());
+                        }
                     } else {
                         cloudflareDeployStatus.setText("Cloudflare deployment failed: " + detail);
+                        cloudflareDeployStatus.setTextColor(colorError());
                     }
-                    cloudflareDeployStatus.setTextColor(colorError());
                 });
             } finally {
                 runOnUiThread(() -> {

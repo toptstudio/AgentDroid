@@ -56,6 +56,10 @@ if grep -Fq '"/accounts/" + account + "/workers/subdomain"' "$CLOUDFLARE_PROVISI
     exit 1
 fi
 if ! grep -q 'awaitCustomDomainHealth(baseUrl, listener)' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq 'isPhoneDnsResolutionFailure(healthError)' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq 'Android cannot resolve the hostname yet' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq 'HOSTED · Cloudflare attached' "$SIGNAL_SETTINGS" \
+        || ! grep -Fq 'Do not deploy again.' "$SIGNAL_SETTINGS" \
         || ! grep -Fq 'detachExistingHostnameBinding(account, hostname, token, listener)' "$CLOUDFLARE_PROVISIONER" \
         || ! grep -Fq 'the old Worker script and its data will be kept' "$CLOUDFLARE_PROVISIONER" \
         || ! grep -Fq 'deleteAgentDroidWorkerScript(account, name, token)' "$CLOUDFLARE_PROVISIONER" \
