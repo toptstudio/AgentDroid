@@ -669,12 +669,28 @@ export default {
     if (path === "/api/health" && request.method === "GET") {
       const pairingSecretConfigured = typeof env.SETUP_CODE === "string" && env.SETUP_CODE.length >= 24;
       try {
-        const readiness = await env.DB.prepare("SELECT 1 AS ready").first();
-        if (Number(readiness?.ready) !== 1) throw new Error("D1 readiness check failed.");
+        const tables = await env.DB.prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table'"
+        ).all();
+        const availableTables = new Set(
+          (tables.results || []).map((row: any) => String(row.name || ""))
+        );
+        const requiredTables = [
+          "bridge_config",
+          "jobs",
+          "auth_limits",
+          "approval_requests",
+          "blocked_requesters",
+          "headless_browser_sessions"
+        ];
+        const missingTables = requiredTables.filter((name) => !availableTables.has(name));
+        const schemaReady = missingTables.length === 0;
         return json({
           service: "agentdroid-signal",
-          status: pairingSecretConfigured ? "ready" : "needs_setup",
+          status: !schemaReady ? "needs_migrations" : (pairingSecretConfigured ? "ready" : "needs_setup"),
           database: "ready",
+          schema: schemaReady ? "ready" : "incomplete",
+          missing_tables: missingTables,
           pairing_secret: pairingSecretConfigured ? "configured" : "missing"
         });
       } catch {
@@ -682,6 +698,7 @@ export default {
           service: "agentdroid-signal",
           status: "degraded",
           database: "unavailable",
+          schema: "unknown",
           pairing_secret: pairingSecretConfigured ? "configured" : "missing"
         }, 503);
       }
