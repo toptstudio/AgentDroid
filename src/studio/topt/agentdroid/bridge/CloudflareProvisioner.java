@@ -25,7 +25,7 @@ public final class CloudflareProvisioner {
     private static final String API = "https://api.cloudflare.com/client/v4";
     private static final String PREFS = "agentdroid_settings";
     private static final String[] MIGRATIONS = {
-            "0001_init.sql",
+            "0001_initial.sql",
             "0002_connection_approval.sql",
             "0003_request_history_blocklist.sql",
             "0004_device_profile.sql",
