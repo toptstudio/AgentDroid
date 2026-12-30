@@ -89,6 +89,7 @@ jobs:
           set -Eeuo pipefail
           bash -n build.sh
           bash -n scripts/source-policy-checks.sh
+          bash -n scripts/check-version-consistency.sh
           bash scripts/source-policy-checks.sh
 
       - name: Prepare persistent or temporary signing identity
