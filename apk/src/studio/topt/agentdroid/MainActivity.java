@@ -249,11 +249,11 @@ public final class MainActivity extends Activity {
                     0, ViewGroup.LayoutParams.MATCH_PARENT, 0.36f));
         } else {
             LinearLayout.LayoutParams browserParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.57f);
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.54f);
             browserParams.bottomMargin = dp(10);
             split.addView(browserPane, browserParams);
             split.addView(agentPane, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.43f));
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.46f));
         }
         root.addView(split, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
