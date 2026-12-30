@@ -426,6 +426,22 @@ public final class SignalSettingsActivity extends Activity {
         }
     }
 
+    private void unlockCloudflareCredential(boolean accountField) {
+        if (accountField) {
+            if (hasSavedCloudflareAccountId && cloudflareAccountIdLocked) {
+                cloudflareAccountIdLocked = false;
+                setCloudflareCredentialState(true, true, false);
+            }
+            cloudflareAccountId.requestFocus();
+        } else {
+            if (hasSavedCloudflareApiToken && cloudflareApiTokenLocked) {
+                cloudflareApiTokenLocked = false;
+                setCloudflareCredentialState(false, true, false);
+            }
+            cloudflareApiToken.requestFocus();
+        }
+    }
+
     private void setCloudflareCredentialState(boolean accountField, boolean hasSaved,
                                                boolean locked) {
         EditText input = accountField ? cloudflareAccountId : cloudflareApiToken;
@@ -709,12 +725,12 @@ public final class SignalSettingsActivity extends Activity {
             return;
         }
         if (!account.matches("(?i)[a-f0-9]{32}")) {
-            if (hasSavedCloudflareAccountId) toggleCloudflareCredential(true);
+            unlockCloudflareCredential(true);
             cloudflareAccountId.setError("Enter the 32-character Cloudflare Account ID.");
             return;
         }
         if (token.length() < 20) {
-            if (hasSavedCloudflareApiToken) toggleCloudflareCredential(false);
+            unlockCloudflareCredential(false);
             cloudflareApiToken.setError("Paste a complete Cloudflare API token.");
             return;
         }
@@ -772,12 +788,12 @@ public final class SignalSettingsActivity extends Activity {
             return;
         }
         if (!account.matches("(?i)[a-f0-9]{32}")) {
-            if (hasSavedCloudflareAccountId) toggleCloudflareCredential(true);
+            unlockCloudflareCredential(true);
             cloudflareAccountId.setError("Enter the 32-character Cloudflare Account ID.");
             return;
         }
         if (token.length() < 20) {
-            if (hasSavedCloudflareApiToken) toggleCloudflareCredential(false);
+            unlockCloudflareCredential(false);
             cloudflareApiToken.setError("Paste a scoped Cloudflare API token.");
             return;
         }
