@@ -1,0 +1,371 @@
+package studio.topt.agentdroid.bridge;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.res.AssetManager;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+
+import okhttp3.MediaType;
+import okhttp3.MultipartBody;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
+public final class CloudflareProvisioner {
+    private static final String API = "https://api.cloudflare.com/client/v4";
+    private static final String PREFS = "agentdroid_settings";
+    private static final String WORKER_NAME_KEY = "signal_cloudflare_worker_name";
+    private static final String[] MIGRATIONS = {
+            "0001_init.sql",
+            "0002_connection_approval.sql",
+            "0003_request_history_blocklist.sql",
+            "0004_device_profile.sql",
+            "0005_headless_browser_sessions.sql"
+    };
+    private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
+    private static final MediaType MODULE = MediaType.get("application/javascript+module");
+    private static final OkHttpClient HTTP = new OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .writeTimeout(45, TimeUnit.SECONDS)
+            .callTimeout(90, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build();
+
+    public interface ProgressListener {
+        void onProgress(String message);
+    }
+
+    public static final class Deployment {
+        public final String workerName;
+        public final String databaseName;
+        public final String databaseId;
+        public final String baseUrl;
+        public final String setupCode;
+
+        private Deployment(String workerName, String databaseName, String databaseId,
+                           String baseUrl, String setupCode) {
+            this.workerName = workerName;
+            this.databaseName = databaseName;
+            this.databaseId = databaseId;
+            this.baseUrl = baseUrl;
+            this.setupCode = setupCode;
+        }
+    }
+
+    private CloudflareProvisioner() { }
+
+    public static String newWorkerName() {
+        return "agentdroid-" + randomHex(6);
+    }
+
+    public static Deployment deploy(Context context, String accountId, String apiToken,
+                                    String workerName, ProgressListener listener) throws Exception {
+        String account = normalizeAccountId(accountId);
+        String token = apiToken == null ? "" : apiToken.trim();
+        if (token.length() < 20 || token.length() > 512) {
+            throw new IllegalArgumentException("Enter a valid Cloudflare API token.");
+        }
+        String name = normalizeWorkerName(workerName);
+        String databaseName = name + "-db";
+        String setupCode = randomHex(32);
+
+        progress(listener, "Checking Cloudflare account access…");
+        JSONObject databases = apiJson("GET",
+                "/accounts/" + account + "/d1/database?per_page=100&page=1", token, null);
+        String databaseId = findDatabase(databases.optJSONArray("result"), databaseName);
+        if (databaseId == null) {
+            progress(listener, "Creating your private D1 database…");
+            JSONObject create = new JSONObject();
+            create.put("name", databaseName);
+            JSONObject created = apiJson("POST", "/accounts/" + account + "/d1/database", token, create);
+            databaseId = created.optJSONObject("result") == null ? "" :
+                    created.optJSONObject("result").optString("uuid", "");
+            if (databaseId.isEmpty()) throw new IllegalStateException("Cloudflare created the database but did not return its ID.");
+        } else {
+            progress(listener, "Reusing the existing AgentDroid D1 database…");
+        }
+
+        progress(listener, "Applying the AgentDroid database migrations…");
+        applyMigrations(context, account, databaseId, token);
+
+        progress(listener, "Preparing your Cloudflare workers.dev address…");
+        String subdomain = getOrCreateSubdomain(account, token);
+        String baseUrl = "https://" + name + "." + subdomain + ".workers.dev";
+
+        progress(listener, "Uploading the AgentDroid Signal Worker…");
+        uploadWorker(context, account, name, databaseId, setupCode, token);
+
+        progress(listener, "Checking the deployed Worker and database…");
+        JSONObject health = SignalBridgeClient.checkHealth(baseUrl);
+        if (!"ready".equals(health.optString("database"))
+                || !"ready".equals(health.optString("schema"))
+                || !"configured".equals(health.optString("pairing_secret"))) {
+            throw new IllegalStateException("The Worker was uploaded, but its health check is not ready. Check the D1 schema and Browser Run setup in Cloudflare.");
+        }
+
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(WORKER_NAME_KEY, name)
+                .putString("signal_cloudflare_account_id", account)
+                .apply();
+
+        return new Deployment(name, databaseName, databaseId, baseUrl, setupCode);
+    }
+
+    private static void applyMigrations(Context context, String account, String databaseId,
+                                        String token) throws Exception {
+        d1Query(account, databaseId, token,
+                "CREATE TABLE IF NOT EXISTS d1_migrations (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                        "name TEXT UNIQUE, " +
+                        "applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);", null);
+
+        Set<String> applied = new HashSet<String>();
+        JSONObject history = d1Query(account, databaseId, token,
+                "SELECT name FROM d1_migrations ORDER BY id;", null);
+        JSONArray resultSets = history.optJSONArray("result");
+        if (resultSets != null && resultSets.length() > 0) {
+            JSONObject first = resultSets.optJSONObject(0);
+            JSONArray rows = first == null ? null : first.optJSONArray("results");
+            if (rows != null) {
+                for (int i = 0; i < rows.length(); i++) {
+                    JSONObject row = rows.optJSONObject(i);
+                    if (row != null) applied.add(row.optString("name", ""));
+                }
+            }
+        }
+
+        for (String migration : MIGRATIONS) {
+            if (applied.contains(migration)) continue;
+            String sql = readAsset(context.getAssets(), "cloudflare/migrations/" + migration);
+            if (sql.trim().isEmpty()) throw new IllegalStateException("Bundled migration is empty: " + migration);
+            d1Query(account, databaseId, token, sql, null);
+            JSONObject record = new JSONObject();
+            record.put("sql", "INSERT INTO d1_migrations (name) VALUES (?);");
+            record.put("params", new JSONArray().put(migration));
+            JSONObject stored = apiJson("POST",
+                    "/accounts/" + account + "/d1/database/" + databaseId + "/query",
+                    token, record);
+            ensureD1QuerySuccess(stored, migration + " migration tracking");
+        }
+
+        JSONObject tablesResponse = d1Query(account, databaseId, token,
+                "SELECT name FROM sqlite_master WHERE type = 'table';", null);
+        Set<String> tables = new HashSet<String>();
+        JSONArray tableSets = tablesResponse.optJSONArray("result");
+        if (tableSets != null && tableSets.length() > 0) {
+            JSONObject first = tableSets.optJSONObject(0);
+            JSONArray rows = first == null ? null : first.optJSONArray("results");
+            if (rows != null) {
+                for (int i = 0; i < rows.length(); i++) {
+                    JSONObject row = rows.optJSONObject(i);
+                    if (row != null) tables.add(row.optString("name", ""));
+                }
+            }
+        }
+        String[] required = {"bridge_config", "jobs", "auth_limits", "approval_requests",
+                "blocked_requesters", "headless_browser_sessions"};
+        for (String table : required) {
+            if (!tables.contains(table)) throw new IllegalStateException("D1 migration did not create the required table: " + table);
+        }
+    }
+
+    private static JSONObject d1Query(String account, String databaseId, String token,
+                                      String sql, JSONArray params) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("sql", sql);
+        if (params != null) body.put("params", params);
+        JSONObject response = apiJson("POST",
+                "/accounts/" + account + "/d1/database/" + databaseId + "/query", token, body);
+        ensureD1QuerySuccess(response, "D1 SQL");
+        return response;
+    }
+
+    private static void ensureD1QuerySuccess(JSONObject response, String operation) throws Exception {
+        JSONArray results = response.optJSONArray("result");
+        if (results == null) return;
+        for (int i = 0; i < results.length(); i++) {
+            JSONObject item = results.optJSONObject(i);
+            if (item != null && !item.optBoolean("success", true)) {
+                throw new IllegalStateException(operation + " failed: " + item.optString("error", "Unknown D1 error."));
+            }
+        }
+    }
+
+    private static String getOrCreateSubdomain(String account, String token) throws Exception {
+        try {
+            JSONObject response = apiJson("GET", "/accounts/" + account + "/workers/subdomain", token, null);
+            String subdomain = response.optJSONObject("result") == null ? "" :
+                    response.optJSONObject("result").optString("subdomain", "");
+            if (isValidSubdomain(subdomain)) return subdomain;
+        } catch (Exception ignored) {
+        }
+
+        String candidate = "agentdroid-" + randomHex(5);
+        JSONObject body = new JSONObject();
+        body.put("subdomain", candidate);
+        JSONObject created = apiJson("PUT", "/accounts/" + account + "/workers/subdomain", token, body);
+        String subdomain = created.optJSONObject("result") == null ? "" :
+                created.optJSONObject("result").optString("subdomain", "");
+        if (!isValidSubdomain(subdomain)) {
+            throw new IllegalStateException("Cloudflare did not return a valid workers.dev subdomain.");
+        }
+        return subdomain;
+    }
+
+    private static void uploadWorker(Context context, String account, String workerName,
+                                     String databaseId, String setupCode, String token) throws Exception {
+        byte[] worker = readAssetBytes(context.getAssets(), "cloudflare/worker.mjs");
+        try {
+            JSONObject metadata = new JSONObject();
+            metadata.put("main_module", "worker.mjs");
+            metadata.put("compatibility_date", "2026-12-28");
+            metadata.put("compatibility_flags", new JSONArray().put("nodejs_compat"));
+            JSONArray bindings = new JSONArray();
+            bindings.put(new JSONObject().put("type", "d1").put("name", "DB").put("id", databaseId));
+            bindings.put(new JSONObject().put("type", "browser_rendering").put("name", "BROWSER"));
+            bindings.put(new JSONObject().put("type", "secret_text").put("name", "SETUP_CODE").put("text", setupCode));
+            metadata.put("bindings", bindings);
+
+            MultipartBody body = new MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
+                    .addFormDataPart("metadata", "metadata.json",
+                            RequestBody.create(metadata.toString().getBytes(StandardCharsets.UTF_8), JSON))
+                    .addFormDataPart("worker.mjs", "worker.mjs", RequestBody.create(worker, MODULE))
+                    .build();
+
+            Request request = new Request.Builder()
+                    .url(API + "/accounts/" + account + "/workers/scripts/" + workerName)
+                    .header("Authorization", "Bearer " + token)
+                    .header("Accept", "application/json")
+                    .put(body)
+                    .build();
+            try (Response response = HTTP.newCall(request).execute()) {
+                JSONObject payload = readResponse(response);
+                if (!response.isSuccessful() || !payload.optBoolean("success")) {
+                    throw cloudflareError(response.code(), payload);
+                }
+            }
+        } finally {
+            java.util.Arrays.fill(worker, (byte) 0);
+        }
+    }
+
+    private static JSONObject apiJson(String method, String path, String token,
+                                      JSONObject body) throws Exception {
+        Request.Builder builder = new Request.Builder()
+                .url(API + path)
+                .header("Authorization", "Bearer " + token)
+                .header("Accept", "application/json");
+        if (body == null) {
+            builder.get();
+        } else {
+            RequestBody requestBody = RequestBody.create(body.toString().getBytes(StandardCharsets.UTF_8), JSON);
+            builder.method(method, requestBody);
+        }
+        try (Response response = HTTP.newCall(builder.build()).execute()) {
+            JSONObject payload = readResponse(response);
+            if (!response.isSuccessful() || !payload.optBoolean("success")) {
+                throw cloudflareError(response.code(), payload);
+            }
+            return payload;
+        }
+    }
+
+    private static JSONObject readResponse(Response response) throws Exception {
+        if (response.body() == null) return new JSONObject();
+        String raw = response.body().string();
+        if (raw.length() > 600000) throw new IllegalStateException("Cloudflare returned an unexpectedly large response.");
+        try {
+            return new JSONObject(raw);
+        } catch (Exception error) {
+            throw new IllegalStateException("Cloudflare returned an unreadable API response (HTTP " + response.code() + ").");
+        }
+    }
+
+    private static Exception cloudflareError(int status, JSONObject payload) {
+        JSONArray errors = payload.optJSONArray("errors");
+        String message = "";
+        if (errors != null && errors.length() > 0) {
+            JSONObject first = errors.optJSONObject(0);
+            if (first != null) message = first.optString("message", "");
+        }
+        if (message.isEmpty()) message = "Request was rejected.";
+        if (message.length() > 260) message = message.substring(0, 257) + "…";
+        return new IllegalStateException("Cloudflare API HTTP " + status + ": " + message);
+    }
+
+    private static String findDatabase(JSONArray databases, String expectedName) {
+        if (databases == null) return null;
+        for (int i = 0; i < databases.length(); i++) {
+            JSONObject row = databases.optJSONObject(i);
+            if (row != null && expectedName.equals(row.optString("name"))) {
+                String id = row.optString("uuid", "");
+                if (!id.isEmpty()) return id;
+            }
+        }
+        return null;
+    }
+
+    private static String normalizeAccountId(String value) {
+        String account = value == null ? "" : value.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!account.matches("[a-f0-9]{32}")) {
+            throw new IllegalArgumentException("Cloudflare Account ID must contain exactly 32 hexadecimal characters.");
+        }
+        return account;
+    }
+
+    private static String normalizeWorkerName(String value) {
+        String name = value == null ? "" : value.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!name.matches("[a-z0-9][a-z0-9-]{1,56}[a-z0-9]")) {
+            throw new IllegalArgumentException("Invalid AgentDroid Worker name.");
+        }
+        return name;
+    }
+
+    private static boolean isValidSubdomain(String value) {
+        return value != null && value.matches("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?");
+    }
+
+    private static String randomHex(int bytes) {
+        byte[] data = new byte[bytes];
+        new SecureRandom().nextBytes(data);
+        StringBuilder output = new StringBuilder(bytes * 2);
+        for (byte value : data) output.append(String.format(java.util.Locale.US, "%02x", value & 0xff));
+        java.util.Arrays.fill(data, (byte) 0);
+        return output.toString();
+    }
+
+    private static String readAsset(AssetManager assets, String path) throws Exception {
+        return new String(readAssetBytes(assets, path), StandardCharsets.UTF_8);
+    }
+
+    private static byte[] readAssetBytes(AssetManager assets, String path) throws Exception {
+        try (InputStream input = assets.open(path); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[16384];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                if (output.size() + count > 12_000_000) throw new IllegalStateException("Bundled Cloudflare Worker asset exceeds the size limit.");
+                output.write(buffer, 0, count);
+            }
+            return output.toByteArray();
+        }
+    }
+
+    private static void progress(ProgressListener listener, String message) {
+        if (listener != null) listener.onProgress(message);
+    }
+}
