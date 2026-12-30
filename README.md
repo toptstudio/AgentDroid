@@ -47,6 +47,7 @@ AgentDroid/
 - System, light and dark appearance modes, with system-bar insets applied to avoid status icons, display cutouts and bottom navigation overlap.
 - Local page audit for missing image descriptions, broken images, unlabeled controls, empty buttons/links and potential horizontal overflow.
 - Browser diagnostics for JavaScript console errors, main-frame navigation errors, HTTP errors and TLS certificate failures.
+- WebView renderer crash recovery with bounded automatic reloads, renewed per-origin JavaScript consent and explicit Safe Browsing back-to-safety handling.
 - Local agent actions for navigation, back/forward, reload, scrolling, text search and page auditing.
 - Direct OpenAI connections use the Responses API with built-in web search and a strict `browser_action` function tool. Other compatible providers continue to use Chat Completions.
 - Default OpenAI model: `gpt-6.3-astra`; custom model names remain configurable.
