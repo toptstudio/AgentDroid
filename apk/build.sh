@@ -2,6 +2,7 @@
 set -Eeuo pipefail
 
 PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd -- "$PROJECT_DIR/.." && pwd)"
 TOOLCHAIN_DIR="$PROJECT_DIR/toolchain"
 BUILD_DIR="$PROJECT_DIR/.build"
 GEN_DIR="$BUILD_DIR/gen"
@@ -19,8 +20,8 @@ TARGET_APK="$OUTPUT_DIR/$APK_NAME"
 ANDROID_API_LEVEL="${ANDROID_API_LEVEL:-36}"
 ANDROID_BUILD_TOOLS_VERSION="${ANDROID_BUILD_TOOLS_VERSION:-36.0.0}"
 SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
-KEYSTORE="${SIGNING_KEYSTORE:-$PROJECT_DIR/signing/agentdroid-release.keystore}"
-KEY_ALIAS="${KEYSTORE_ALIAS:-agentdroid}"
+KEYSTORE="${SIGNING_KEYSTORE:-$PROJECT_DIR/signing/agentdroid-debug.keystore}"
+KEY_ALIAS="${KEYSTORE_ALIAS:-androiddebugkey}"
 R8_VERSION="${R8_VERSION:-8.1.56}"
 R8_JAR="${R8_JAR:-$TOOLCHAIN_DIR/r8.jar}"
 DEPS_DIR="$TOOLCHAIN_DIR/dependencies"
@@ -41,7 +42,7 @@ if [[ ! -s "$CLOUDFLARE_BUNDLE_DIR/worker.mjs" ]]; then
     need node
     need npm
     printf 'Bundling the Cloudflare Signal Worker for in-app hosting...\n'
-    (cd "$PROJECT_DIR/bridge/cloudflare" && npm install && npm run bundle)
+    (cd "$PROJECT_ROOT/bridge/cloudflare" && npm install && npm run bundle)
     mapfile -t WORKER_BUNDLES < <(find "$CLOUDFLARE_BUNDLE_DIR" -maxdepth 1 -type f \( -name '*.js' -o -name '*.mjs' \) ! -name '*.map' -print)
     [[ ${#WORKER_BUNDLES[@]} -eq 1 ]] || {
         fail "Expected one bundled Cloudflare Worker entry point, found ${#WORKER_BUNDLES[@]}."
@@ -105,21 +106,10 @@ KOTLIN_STDLIB_JAR="$DEPS_DIR/kotlin-stdlib-$KOTLIN_STDLIB_VERSION.jar"
 ANNOTATIONS_JAR="$DEPS_DIR/annotations-$ANNOTATIONS_VERSION.jar"
 DEPENDENCY_CLASSPATH="$OKHTTP_JAR:$OKIO_JAR:$KOTLIN_STDLIB_JAR:$ANNOTATIONS_JAR"
 
-if [[ -z "${AIBROWSER_KEYSTORE_PASS:-}" ]]; then
-    if [[ ! -t 0 ]]; then fail 'Set AIBROWSER_KEYSTORE_PASS for a non-interactive build.'; fi
-    read -r -s -p 'Create or unlock the AgentDroid signing keystore password: ' AIBROWSER_KEYSTORE_PASS
-    printf '\n'
-fi
+AIBROWSER_KEYSTORE_PASS="${AIBROWSER_KEYSTORE_PASS:-android}"
 export AIBROWSER_KEYSTORE_PASS
 mkdir -p "$(dirname -- "$KEYSTORE")" "$GEN_DIR" "$OBJ_DIR" "$BIN_DIR" "$OUTPUT_DIR" "$REPORT_DIR" "$R8_REPORT_DIR"
-
-if [[ ! -s "$KEYSTORE" ]]; then
-    printf 'Creating a new AgentDroid signing identity. It is independent of every other app.\n'
-    keytool -genkeypair -noprompt -keystore "$KEYSTORE" -storetype PKCS12 \
-        -storepass:env AIBROWSER_KEYSTORE_PASS -keypass:env AIBROWSER_KEYSTORE_PASS \
-        -alias "$KEY_ALIAS" -keyalg RSA -keysize 3072 -validity 10000 \
-        -dname 'CN=AgentDroid, OU=Android, O=Topt Studio, L=Dhaka, ST=Dhaka, C=BD'
-fi
+[[ -s "$KEYSTORE" ]] || fail "The permanent AgentDroid debug keystore is missing: $KEYSTORE"
 keytool -list -keystore "$KEYSTORE" -storetype PKCS12 \
     -storepass:env AIBROWSER_KEYSTORE_PASS -alias "$KEY_ALIAS" >/dev/null
 
@@ -133,7 +123,7 @@ WORKER_BUNDLE="$CLOUDFLARE_BUNDLE_DIR/worker.mjs"
 mkdir -p "$CLOUDFLARE_ASSET_DIR/migrations"
 cp "$WORKER_BUNDLE" "$CLOUDFLARE_ASSET_DIR/worker.mjs"
 for migration in 0001_initial.sql 0002_connection_approval.sql 0003_request_history_blocklist.sql 0004_device_profile.sql 0005_headless_browser_sessions.sql; do
-    source_migration="$PROJECT_DIR/bridge/cloudflare/migrations/$migration"
+    source_migration="$PROJECT_ROOT/bridge/cloudflare/migrations/$migration"
     [[ -s "$source_migration" ]] || fail "Cloudflare migration asset is missing: $migration"
     cp "$source_migration" "$CLOUDFLARE_ASSET_DIR/migrations/$migration"
 done

@@ -12,23 +12,22 @@ AgentDroid is an Android browser with a separate AI-agent workspace. It combines
 
 ```text
 AgentDroid/
-├── AndroidManifest.xml
-├── build.sh
-├── proguard-rules.pro
-├── src/studio/topt/agentdroid/
-│   ├── MainActivity.java
-│   ├── DeviceProfile.java
-│   ├── DiagnosticLog.java
-│   ├── agent/
-│   │   ├── AgentActionExecutor.java
-│   │   └── CloudModelClient.java
-│   ├── browser/PageInspector.java
-│   └── security/SecretStore.java
-├── res/
-├── docs/
-├── scripts/
-├── toolchain/
-└── .github/workflows/android-build.yml
+├── apk/
+│   ├── AndroidManifest.xml
+│   ├── build.sh
+│   ├── proguard-rules.pro
+│   ├── src/
+│   ├── res/
+│   ├── scripts/
+│   ├── toolchain/r8.jar
+│   ├── signing/agentdroid-debug.keystore
+│   ├── release/output/
+│   └── BUILD_ENVIRONMENT.md
+├── bridge/cloudflare/
+├── .github/workflows/android-build.yml
+├── AGENTDROID_CONTROL.md
+├── docs/ARCHITECTURE.md
+└── README.md
 ```
 
 ## Implemented foundation
@@ -75,18 +74,18 @@ export ANDROID_SDK_ROOT="$HOME/Android/Sdk"
 export ANDROID_API_LEVEL=36
 export ANDROID_BUILD_TOOLS_VERSION=36.0.0
 export AIBROWSER_KEYSTORE_PASS='a-strong-private-password'
-bash build.sh
+bash apk/build.sh
 ```
 
 The build creates:
 
 ```text
-release/output/AgentDroid-0.3.5.apk
-release/output/build-info.txt
-release/output/SIGNATURE-VERIFICATION.txt
-release/output/SHA256SUMS.txt
-release/output/reports/mapping.txt
-release/output/reports/removed-code.txt
+apk/release/output/AgentDroid-0.3.5.apk
+apk/release/output/build-info.txt
+apk/release/output/SIGNATURE-VERIFICATION.txt
+apk/release/output/SHA256SUMS.txt
+apk/release/output/reports/mapping.txt
+apk/release/output/reports/removed-code.txt
 ```
 
 R8 8.1.56 is loaded from `toolchain/r8.jar` when supplied. Otherwise the build downloads the pinned R8 artifact from Google's Maven repository. A locally supplied jar takes precedence. R8 performs shrinking, optimization, obfuscation and DEX generation.
@@ -99,15 +98,11 @@ The Actions artifact also contains only the APK. CI assigns each run a higher An
 
 ## Signing
 
-AgentDroid uses a separate PKCS#12 signing identity at `signing/agentdroid-release.keystore`. The keystore is created on the first local build and is excluded by `.gitignore`.
+AgentDroid uses the fixed PKCS#12 debug keystore at `apk/signing/agentdroid-debug.keystore` (alias `androiddebugkey`, password `android`). Every local and GitHub Actions build uses that same key. Certificate SHA-256: `27:41:BD:32:88:E0:1C:15:02:43:B1:96:45:EE:FB:7B:91:09:A5:3A:E5:04:3B:F6:83:8A:F1:25:C2:35:CC:D7`.
 
-**Back up this keystore and its password securely.** Every future update must use the same signing identity; a different key cannot update an already-installed APK.
+This debug key is publicly stored in the repository for repeatable development builds. It must not be used for Play Store or production distribution.
 
-For repeatable GitHub builds, configure repository Actions secrets:
-
-- `AIBROWSER_SIGNING_KEYSTORE_BASE64`: Base64-encoded PKCS#12 keystore.
-- `AIBROWSER_KEYSTORE_PASS`: keystore password.
-- `KEYSTORE_ALIAS`: alias (defaults to `agentdroid`).
+**One-time migration warning:** earlier CI APKs were signed with temporary keys whose private files have been discarded. Android cannot update one of those installations with this new key. To migrate, uninstall the old APK and install the new one; uninstalling deletes the old installation's private app data. Future builds signed by this fixed key will install as updates.
 
 ## Security and privacy
 
@@ -122,4 +117,4 @@ For repeatable GitHub builds, configure repository Actions secrets:
 
 The Signal connection history shows the remote requester's IP, browser and best-effort device label, separately from the AgentDroid handset profile. Device model details are visible to an approved session only; browser User-Agent strings can be spoofed or omit exact models.
 
-See [AGENTDROID_CONTROL.md](AGENTDROID_CONTROL.md) for the complete ChatGPT URL-control protocol and [bridge/cloudflare/README.md](bridge/cloudflare/README.md) for server deployment. Also see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/BUILD_ENVIRONMENT.md](docs/BUILD_ENVIRONMENT.md) and [SECURITY.md](SECURITY.md).
+See [AGENTDROID_CONTROL.md](AGENTDROID_CONTROL.md) for the complete ChatGPT URL-control protocol and [bridge/cloudflare/README.md](bridge/cloudflare/README.md) for server deployment. Also see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [apk/BUILD_ENVIRONMENT.md](apk/BUILD_ENVIRONMENT.md) and [SECURITY.md](SECURITY.md).

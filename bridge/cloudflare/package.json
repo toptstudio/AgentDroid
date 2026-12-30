@@ -6,7 +6,7 @@
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
     "typecheck": "tsc --noEmit",
-    "bundle": "wrangler deploy --dry-run --config wrangler.build.jsonc --outdir ../../.build/cloudflare-worker"
+    "bundle": "wrangler deploy --dry-run --config wrangler.build.jsonc --outdir ../../apk/.build/cloudflare-worker"
   },
   "devDependencies": {
     "typescript": "^5.8.3",

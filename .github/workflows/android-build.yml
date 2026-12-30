@@ -73,38 +73,21 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          bash -n build.sh
-          bash -n scripts/source-policy-checks.sh
-          bash -n scripts/check-version-consistency.sh
-          bash scripts/source-policy-checks.sh
+          bash -n apk/build.sh
+          bash -n apk/scripts/source-policy-checks.sh
+          bash -n apk/scripts/check-version-consistency.sh
+          bash apk/scripts/source-policy-checks.sh
 
-      - name: Prepare persistent or temporary signing identity
+      - name: Use permanent AgentDroid debug signing identity
         shell: bash
-        env:
-          SIGNING_KEYSTORE_BASE64: ${{ secrets.AIBROWSER_SIGNING_KEYSTORE_BASE64 }}
-          SIGNING_PASSWORD: ${{ secrets.AIBROWSER_KEYSTORE_PASS }}
-          SIGNING_ALIAS: ${{ secrets.KEYSTORE_ALIAS }}
         run: |
           set -Eeuo pipefail
-          mkdir -p signing
-          if [[ -n "$SIGNING_KEYSTORE_BASE64" ]]; then
-            [[ -n "$SIGNING_PASSWORD" ]] || {
-              echo 'AIBROWSER_KEYSTORE_PASS is required when a persistent keystore secret is supplied.' >&2
-              exit 1
-            }
-            printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > signing/agentdroid-release.keystore
-            test -s signing/agentdroid-release.keystore
-            echo 'Persistent repository signing identity loaded.'
-          else
-            SIGNING_PASSWORD="$(openssl rand -hex 32)"
-            echo 'Using a temporary signing identity for this CI run.'
-          fi
-          echo "AIBROWSER_KEYSTORE_PASS=$SIGNING_PASSWORD" >> "$GITHUB_ENV"
-          if [[ -n "$SIGNING_ALIAS" ]]; then
-            echo "KEYSTORE_ALIAS=$SIGNING_ALIAS" >> "$GITHUB_ENV"
-          fi
-          echo "SIGNING_KEYSTORE=$GITHUB_WORKSPACE/signing/agentdroid-release.keystore" >> "$GITHUB_ENV"
-
+          KEYSTORE="$GITHUB_WORKSPACE/apk/signing/agentdroid-debug.keystore"
+          test -s "$KEYSTORE"
+          keytool -list -keystore "$KEYSTORE" -storetype PKCS12 -storepass android -alias androiddebugkey >/dev/null
+          echo "SIGNING_KEYSTORE=$KEYSTORE" >> "$GITHUB_ENV"
+          echo "AIBROWSER_KEYSTORE_PASS=android" >> "$GITHUB_ENV"
+          echo "KEYSTORE_ALIAS=androiddebugkey" >> "$GITHUB_ENV"
       - name: Set monotonic testing build version code
         shell: bash
         run: |
@@ -120,6 +103,9 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '22'
+      - name: Validate page-inspection JavaScript
+        shell: bash
+        run: node apk/scripts/check-page-inspector.js
 
       - name: Bundle Cloudflare Worker for the Android in-app deployer
         working-directory: bridge/cloudflare
@@ -128,7 +114,7 @@ jobs:
           set -Eeuo pipefail
           npm install
           npm run bundle
-          BUNDLE_DIR="$GITHUB_WORKSPACE/.build/cloudflare-worker"
+          BUNDLE_DIR="$GITHUB_WORKSPACE/apk/.build/cloudflare-worker"
           mapfile -t WORKER_FILES < <(find "$BUNDLE_DIR" -maxdepth 1 -type f \( -name '*.js' -o -name '*.mjs' \) ! -name '*.map' -print)
           [[ ${#WORKER_FILES[@]} -eq 1 ]] || {
             echo "Expected one bundled Worker entry point, found ${#WORKER_FILES[@]}." >&2
@@ -140,7 +126,7 @@ jobs:
 
       - name: Build, shrink, optimize, obfuscate and sign APK
         shell: bash
-        run: bash ./build.sh
+        run: bash ./apk/build.sh
 
       - name: Run Java security analysis
         uses: github/codeql-action/analyze@v4
@@ -151,7 +137,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          APK="release/output/AgentDroid-${APP_VERSION_NAME}.apk"
+          APK="apk/release/output/AgentDroid-${APP_VERSION_NAME}.apk"
           test -s "$APK"
           AAPT2="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS_VERSION}/aapt2"
           APKSIGNER="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS_VERSION}/apksigner"
@@ -168,7 +154,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: AgentDroid-${{ github.sha }}
-          path: release/output/AgentDroid-*.apk
+          path: apk/release/output/AgentDroid-*.apk
           if-no-files-found: error
           retention-days: 14
 

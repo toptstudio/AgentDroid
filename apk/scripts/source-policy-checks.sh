@@ -1,40 +1,41 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+APK_ROOT="$ROOT/apk"
 
-if grep -RIn --include='*.java' 'addJavascriptInterface' "$ROOT/src"; then
+if grep -RIn --include='*.java' 'addJavascriptInterface' "$APK_ROOT/src"; then
     echo 'A native JavaScript interface must not be exposed to untrusted browser pages.' >&2
     exit 1
 fi
-if grep -RIn --include='*.java' 'setWebContentsDebuggingEnabled(true)' "$ROOT/src"; then
+if grep -RIn --include='*.java' 'setWebContentsDebuggingEnabled(true)' "$APK_ROOT/src"; then
     echo 'WebView debugging must remain disabled in production builds.' >&2
     exit 1
 fi
-if grep -RIn --include='*.java' 'setJavaScriptEnabled(true)' "$ROOT/src"; then
+if grep -RIn --include='*.java' 'setJavaScriptEnabled(true)' "$APK_ROOT/src"; then
     echo 'WebView JavaScript must not be enabled unconditionally.' >&2
     exit 1
 fi
-if grep -RIn --include='*.java' -E 'loadDataWithBaseURL[(]|document[.]write[(]|innerHTML[[:space:]]*=' "$ROOT/src"; then
+if grep -RIn --include='*.java' -E 'loadDataWithBaseURL[(]|document[.]write[(]|innerHTML[[:space:]]*=' "$APK_ROOT/src"; then
     echo 'Untrusted content must not be written into an HTML execution context.' >&2
     exit 1
 fi
-if grep -RIn --include='*.java' 'handler\.proceed()' "$ROOT/src"; then
+if grep -RIn --include='*.java' 'handler\.proceed()' "$APK_ROOT/src"; then
     echo 'TLS certificate errors must never be bypassed.' >&2
     exit 1
 fi
-if grep -RIn --include='*.java' -E 'AES/(CBC|ECB)/|DES/|MD5|SHA-1' "$ROOT/src"; then
+if grep -RIn --include='*.java' -E 'AES/(CBC|ECB)/|DES/|MD5|SHA-1' "$APK_ROOT/src"; then
     echo 'A weak cryptographic primitive was found.' >&2
     exit 1
 fi
 
-bash "$ROOT/scripts/check-version-consistency.sh"
+bash "$APK_ROOT/scripts/check-version-consistency.sh"
 
-SIGNAL_SETTINGS="$ROOT/src/studio/topt/agentdroid/SignalSettingsActivity.java"
-CLOUDFLARE_PROVISIONER="$ROOT/src/studio/topt/agentdroid/bridge/CloudflareProvisioner.java"
-CREDENTIAL_STORE="$ROOT/src/studio/topt/agentdroid/security/BridgeCredentialStore.java"
-MAIN_ACTIVITY="$ROOT/src/studio/topt/agentdroid/MainActivity.java"
-PAGE_INSPECTOR="$ROOT/src/studio/topt/agentdroid/browser/PageInspector.java"
-SIGNAL_CLIENT="$ROOT/src/studio/topt/agentdroid/bridge/SignalBridgeClient.java"
+SIGNAL_SETTINGS="$APK_ROOT/src/studio/topt/agentdroid/SignalSettingsActivity.java"
+CLOUDFLARE_PROVISIONER="$APK_ROOT/src/studio/topt/agentdroid/bridge/CloudflareProvisioner.java"
+CREDENTIAL_STORE="$APK_ROOT/src/studio/topt/agentdroid/security/BridgeCredentialStore.java"
+MAIN_ACTIVITY="$APK_ROOT/src/studio/topt/agentdroid/MainActivity.java"
+PAGE_INSPECTOR="$APK_ROOT/src/studio/topt/agentdroid/browser/PageInspector.java"
+SIGNAL_CLIENT="$APK_ROOT/src/studio/topt/agentdroid/bridge/SignalBridgeClient.java"
 if ! grep -q '"/user/tokens/verify"' "$CLOUDFLARE_PROVISIONER"; then
     echo 'Cloudflare deployment must verify the API token before provisioning resources.' >&2
     exit 1
@@ -99,8 +100,8 @@ if ! grep -q 'isCloudflareWorkersHostname(host)' "$SIGNAL_CLIENT"; then
     echo 'Signal bridge URLs must be restricted to the pinned Cloudflare Workers domain.' >&2
     exit 1
 fi
-if ! grep -q 'android:networkSecurityConfig="@xml/network_security_config"' "$ROOT/AndroidManifest.xml" \
-        || ! grep -q '<pin-set' "$ROOT/res/xml/network_security_config.xml"; then
+if ! grep -q 'android:networkSecurityConfig="@xml/network_security_config"' "$APK_ROOT/AndroidManifest.xml" \
+        || ! grep -q '<pin-set' "$APK_ROOT/res/xml/network_security_config.xml"; then
     echo 'Android Network Security Config must enforce certificate pins for Cloudflare endpoints.' >&2
     exit 1
 fi
@@ -109,7 +110,7 @@ if grep -nE 'controlCode[.]setText[(]saved[)]' "$SIGNAL_SETTINGS"; then
     exit 1
 fi
 
-for SOURCE_FILE in "$SIGNAL_SETTINGS" "$ROOT/src/studio/topt/agentdroid/bridge/CloudflareProvisioner.java"; do
+for SOURCE_FILE in "$SIGNAL_SETTINGS" "$APK_ROOT/src/studio/topt/agentdroid/bridge/CloudflareProvisioner.java"; do
     if grep -nE 'putString[(]["]signal_cloudflare_(account_id|worker_name)["]' "$SOURCE_FILE"; then
         echo 'Cloudflare deployment identifiers must not be stored in cleartext preferences.' >&2
         exit 1
@@ -117,15 +118,15 @@ for SOURCE_FILE in "$SIGNAL_SETTINGS" "$ROOT/src/studio/topt/agentdroid/bridge/C
 done
 
 for TLS_CLIENT in \
-    "$ROOT/src/studio/topt/agentdroid/bridge/SignalBridgeClient.java" \
-    "$ROOT/src/studio/topt/agentdroid/bridge/CloudflareProvisioner.java"; do
+    "$APK_ROOT/src/studio/topt/agentdroid/bridge/SignalBridgeClient.java" \
+    "$APK_ROOT/src/studio/topt/agentdroid/bridge/CloudflareProvisioner.java"; do
     if ! grep -q 'certificatePinner(CloudflareTlsPins.PINNER)' "$TLS_CLIENT"; then
         echo "Cloudflare TLS certificate pinning is missing from $TLS_CLIENT." >&2
         exit 1
     fi
 done
 
-MAIN_ACTIVITY="$ROOT/src/studio/topt/agentdroid/MainActivity.java"
+MAIN_ACTIVITY="$APK_ROOT/src/studio/topt/agentdroid/MainActivity.java"
 if ! grep -q 'onRenderProcessGone' "$MAIN_ACTIVITY"; then
     echo 'WebView renderer termination must be handled without crashing the app.' >&2
     exit 1
@@ -138,7 +139,7 @@ if grep -q 'response.proceed()' "$MAIN_ACTIVITY"; then
     echo 'Safe Browsing must never proceed past a flagged destination.' >&2
     exit 1
 fi
-if ! grep -q '"max_tool_calls", 2' "$ROOT/src/studio/topt/agentdroid/agent/CloudModelClient.java"; then
+if ! grep -q '"max_tool_calls", 2' "$APK_ROOT/src/studio/topt/agentdroid/agent/CloudModelClient.java"; then
     echo 'Built-in model tool calls must have a bounded per-response limit.' >&2
     exit 1
 fi

@@ -6,7 +6,7 @@ AgentDroid uses a small shell build pipeline with the installed Android SDK. It 
 
 | Stage | Tool | Input |
 |---|---|---|
-| Resource compilation/linking | Android Build Tools `aapt2` | `res/`, `AndroidManifest.xml` |
+| Resource compilation/linking | Android Build Tools `aapt2` | `apk/res/`, `apk/AndroidManifest.xml` |
 | Java compilation | JDK `javac` | Java source, Android `android.jar`, OkHttp/Okio/Kotlin runtime JARs |
 | HTTPS transport | OkHttp 5.5.1 | HTTP/2 via ALPN with HTTP/1.1 fallback; shared connection pool |
 | Shrinking/optimization/obfuscation/DEX | R8 8.1.56 | Compiled classes and pinned runtime JARs |
@@ -31,7 +31,7 @@ When the configured endpoint host is `api.openai.com`, AgentDroid uses `/v1/resp
 
 The Android app is an outbound HTTPS client, not an internet-facing server. The remote Signal API remains a Cloudflare Worker backed by D1. OkHttp 5.5.1 is compiled as Java-callable JVM bytecode with its pinned Okio and Kotlin runtime dependencies. It negotiates HTTP/2 using ALPN when supported and automatically falls back to HTTP/1.1. Redirects and automatic connection retries remain disabled so bearer credentials are never forwarded and stateful ASUP GET/POST operations are not replayed ambiguously. Signal operations run on background executors, use bounded timeouts, and cap response bodies.
 
-The build downloads exact Maven Central artifacts and verifies every JAR against a separately reviewed, hard-coded SHA-256 digest before compilation and R8 processing. Dependency version and digest pins are maintained together in `build.sh`; unexpected bytes fail the build.
+The build downloads exact Maven Central artifacts and verifies every JAR against a separately reviewed, hard-coded SHA-256 digest before compilation and R8 processing. Dependency version and digest pins are maintained together in `apk/build.sh`; unexpected bytes fail the build.
 
 ## Browser agent and crawling
 
@@ -39,17 +39,17 @@ The browser agent uses structured live-DOM observations and a small allow-listed
 
 ## R8
 
-If `toolchain/r8.jar` exists, the build uses it directly. Otherwise it retrieves the pinned R8 8.1.56 artifact from Google's Maven repository over HTTPS. To use another reviewed R8 jar, set `R8_JAR` or place it at `toolchain/r8.jar`.
+If `apk/toolchain/r8.jar` exists, the build uses it directly. Otherwise it retrieves the pinned R8 8.1.56 artifact from Google's Maven repository over HTTPS. To use another reviewed R8 jar, set `R8_JAR` or place it at `apk/toolchain/r8.jar`.
 
-R8 output is written to the ignored `.build/reports/` directory during the build and copied to `release/output/reports/` for the CI artifact. The mapping and usage reports are diagnostic files and should not be published as public release assets.
+R8 output is written to the ignored `apk/.build/reports/` directory during the build and copied to `apk/release/output/reports/` for the CI artifact. The mapping and usage reports are diagnostic files and should not be published as public release assets.
 
 ## Signing
 
-The app signs with `signing/agentdroid-release.keystore`, a PKCS#12 file created on the first build. This key belongs only to AgentDroid and must not be shared with WebServer-Android or another application.
+All builds use the fixed PKCS#12 debug keystore `apk/signing/agentdroid-debug.keystore`, alias `androiddebugkey`, password `android`. It is checked into the repository for consistent local and CI signing. Certificate SHA-256: `27:41:BD:32:88:E0:1C:15:02:43:B1:96:45:EE:FB:7B:91:09:A5:3A:E5:04:3B:F6:83:8A:F1:25:C2:35:CC:D7`.
 
-Back up the keystore and password. Replacing or losing the key prevents Android from treating future packages as an update to an installed APK signed with the old key.
+This is a public debug-only signing identity. Anyone with repository access can sign as AgentDroid. Do not use it for Play Store or production releases.
 
-For GitHub Actions, provide the persistent key using the repository secrets `AIBROWSER_SIGNING_KEYSTORE_BASE64`, `AIBROWSER_KEYSTORE_PASS` and optional `KEYSTORE_ALIAS`. Without a persistent key the workflow creates a temporary CI-only identity; those artifacts are for verification/testing and cannot be assumed to update one another.
+Previous published CI builds used temporary keys whose private files were discarded. They cannot be updated using this new identity. Migration requires one uninstall/reinstall, which deletes app-private data. Future builds signed by this keystore will update one another.
 
 ## Outputs
 

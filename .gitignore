@@ -1,8 +1,9 @@
 .build/
-signing/
-release/
+apk/.build/
+apk/release/
 *.keystore
 *.jks
+!apk/signing/agentdroid-debug.keystore
 local.properties
 .idea/
 *.iml

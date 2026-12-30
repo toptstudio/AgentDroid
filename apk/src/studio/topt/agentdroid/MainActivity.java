@@ -138,20 +138,28 @@ public final class MainActivity extends Activity {
         brandBar.setGravity(Gravity.CENTER_VERTICAL);
         brandBar.setPadding(dp(12), dp(6), dp(8), dp(6));
         brandBar.setBackgroundColor(Color.rgb(16, 24, 39));
+        LinearLayout brandIdentity = new LinearLayout(this);
+        brandIdentity.setOrientation(LinearLayout.HORIZONTAL);
+        brandIdentity.setGravity(Gravity.CENTER_VERTICAL);
         TextView brand = new TextView(this);
         brand.setText("AGENTDROID");
         brand.setTextColor(Color.WHITE);
         brand.setTextSize(16);
+        brand.setIncludeFontPadding(false);
+        brand.setGravity(Gravity.CENTER_VERTICAL);
         brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        brandBar.addView(brand, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+        brandIdentity.addView(brand, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         readinessDot = new ImageView(this);
         readinessDot.setImageResource(R.drawable.ic_status_not_ready);
+        readinessDot.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         readinessDot.setContentDescription("Not ready");
-        LinearLayout.LayoutParams readinessParams = new LinearLayout.LayoutParams(dp(11), dp(11));
+        LinearLayout.LayoutParams readinessParams = new LinearLayout.LayoutParams(dp(10), dp(10));
         readinessParams.leftMargin = dp(8);
-        brandBar.addView(readinessDot, readinessParams);
+        brandIdentity.addView(readinessDot, readinessParams);
+        brandBar.addView(brandIdentity, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         View brandSpacer = new View(this);
         brandBar.addView(brandSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
@@ -321,6 +329,7 @@ public final class MainActivity extends Activity {
         outputScroll.addView(agentOutput, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams outputParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        outputParams.topMargin = dp(12);
         outputParams.bottomMargin = dp(12);
         pane.addView(outputScroll, outputParams);
 
