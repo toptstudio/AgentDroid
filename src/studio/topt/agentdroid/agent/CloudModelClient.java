@@ -150,12 +150,15 @@ public final class CloudModelClient {
         }
 
         JSONObject properties = new JSONObject();
-        properties.put("action", new JSONObject().put("type", "string").put("enum", actions));
-        properties.put("message", nullableSchema("string"));
-        properties.put("url", nullableSchema("string"));
-        properties.put("selector", nullableSchema("string"));
-        properties.put("text", nullableSchema("string"));
-        properties.put("amount", nullableSchema("integer"));
+        properties.put("action", new JSONObject()
+                .put("type", "string")
+                .put("enum", actions)
+                .put("description", "Choose exactly one supported browser action. Prefer read-only inspection; use ask_user for approvals, consequential decisions or missing user input."));
+        properties.put("message", nullableSchema("string", "Brief user-facing progress, completion or clarification message. Do not claim an action succeeded unless Android confirms it."));
+        properties.put("url", nullableSchema("string", "HTTP or HTTPS destination for navigate. Never include credentials, tokens or private network addresses."));
+        properties.put("selector", nullableSchema("string", "CSS selector for a visible element actually present in the latest page snapshot. Do not invent selectors or target hidden controls."));
+        properties.put("text", nullableSchema("string", "Text for find_text or type. Never provide passwords, payment data, one-time codes, API keys or other credentials."));
+        properties.put("amount", nullableSchema("integer", "Scroll distance in CSS pixels for scroll_up or scroll_down; Android clamps the value to a safe range."));
 
         JSONArray required = new JSONArray();
         required.put("action").put("message").put("url").put("selector").put("text").put("amount");
@@ -175,10 +178,10 @@ public final class CloudModelClient {
         return tool;
     }
 
-    private static JSONObject nullableSchema(String type) throws Exception {
+    private static JSONObject nullableSchema(String type, String description) throws Exception {
         JSONArray types = new JSONArray();
         types.put(type).put("null");
-        return new JSONObject().put("type", types);
+        return new JSONObject().put("type", types).put("description", description);
     }
 
     private static String extractChatCompletionsOutput(JSONObject root) throws Exception {
