@@ -52,7 +52,6 @@ function minifyConstant(javaSource, name) {
     "private\\s+static\\s+final\\s+String\\s+" + name +
     "\\s*=\\s*(\"(?:\\\\.|[^\"\\\\])*\");"
   );
-  );
   const match = declaration.exec(javaSource);
   if (!match) throw new Error("Could not find Java string constant " + name + ".");
   const javaLiteral = match[1];
