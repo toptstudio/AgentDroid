@@ -67,6 +67,7 @@ public final class MainActivity extends Activity {
     private static final String PREF_MODEL = "model_name";
     private static final String PREF_SHARE = "share_page_context";
     private static final String PREF_THEME = "theme_mode";
+    private static final String PREF_SIGNAL_SESSION_EXPIRES_AT = "signal_ai_session_expires_at";
     private static final String HOME_URL = "https://www.google.com/";
     private static final int REQUEST_POST_NOTIFICATIONS = 731;
     public static final String ACTION_STOP_AGENT = "studio.topt.agentdroid.action.STOP_AGENT";
@@ -99,6 +100,7 @@ public final class MainActivity extends Activity {
     private boolean executorReady = true;
     private String javascriptAllowedOrigin = "";
     private TextView agentOutput;
+    private TextView signalAccessStatus;
     private ProgressBar pageProgress;
     private Button runButton;
     private boolean agentRunning;
@@ -113,6 +115,8 @@ public final class MainActivity extends Activity {
     private Runnable signalPollRunnable;
     private final Set<String> shownApprovalRequests = new HashSet<String>();
     private boolean approvalDialogShowing;
+    private String activeApprovalId = "";
+    private AlertDialog activeApprovalDialog;
     private int rendererRecoveryCount;
 
     @Override
@@ -334,6 +338,17 @@ public final class MainActivity extends Activity {
         inspectParams.leftMargin = dp(6);
         header.addView(inspect, inspectParams);
         pane.addView(header, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
+
+        signalAccessStatus = new TextView(this);
+        signalAccessStatus.setTextSize(11);
+        signalAccessStatus.setLineSpacing(dp(2), 1f);
+        signalAccessStatus.setPadding(dp(10), dp(8), dp(10), dp(8));
+        signalAccessStatus.setBackground(cardBackground(colorField(), 10));
+        LinearLayout.LayoutParams signalAccessParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        signalAccessParams.topMargin = dp(8);
+        pane.addView(signalAccessStatus, signalAccessParams);
+        updateSignalAccessStatus();
 
         ScrollView outputScroll = new ScrollView(this);
         outputScroll.setFillViewport(true);
@@ -1028,13 +1043,39 @@ public final class MainActivity extends Activity {
     }
 
     private void handlePendingApprovals(JSONArray approvals) {
-        if (approvalDialogShowing || approvals == null || approvals.length() == 0) return;
+        if (approvals == null) return;
+
+        if (approvalDialogShowing && !activeApprovalId.isEmpty()) {
+            boolean currentRequestStillPending = false;
+            for (int i = 0; i < approvals.length(); i++) {
+                JSONObject request = approvals.optJSONObject(i);
+                if (request != null && activeApprovalId.equals(request.optString("approval_id", ""))) {
+                    currentRequestStillPending = true;
+                    break;
+                }
+            }
+            if (currentRequestStillPending) return;
+
+            AlertDialog staleDialog = activeApprovalDialog;
+            if (staleDialog != null && staleDialog.isShowing()) staleDialog.dismiss();
+            approvalDialogShowing = false;
+            activeApprovalId = "";
+            activeApprovalDialog = null;
+            appendOutput("AI REQUEST UPDATED · A newer request replaced the previous pending challenge from the same public IP. The older code is expired; review the latest request.");
+            setPendingApprovalStatus(approvals.length());
+        }
+
+        if (approvals.length() == 0) {
+            if (activeApprovalId.isEmpty()) updateSignalAccessStatus();
+            return;
+        }
         for (int i = 0; i < approvals.length(); i++) {
             JSONObject request = approvals.optJSONObject(i);
             if (request == null) continue;
             String approvalId = request.optString("approval_id", "");
             if (approvalId.isEmpty() || shownApprovalRequests.contains(approvalId)) continue;
             shownApprovalRequests.add(approvalId);
+            setPendingApprovalStatus(approvals.length());
             showApprovalDialog(approvalId, request.optLong("expires_at", 0L), request.optString("requester_ip", "Unavailable"), request.optString("requester_device", "Not reported by browser"), request.optString("requester_agent", "Unknown browser"));
             return;
         }
@@ -1043,18 +1084,27 @@ public final class MainActivity extends Activity {
     private void showApprovalDialog(final String approvalId, long expiresAt, String requesterIp, String requesterDevice, String requesterAgent) {
         if (isFinishing() || isDestroyed() || approvalDialogShowing) return;
         approvalDialogShowing = true;
+        activeApprovalId = approvalId;
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(20), dp(8), dp(20), dp(6));
 
         TextView explanation = new TextView(this);
-        explanation.setText("A remote browser session has requested access to AgentDroid. The requester was given a one-time 20-digit verification code. Enter the exact code shown in the ChatGPT conversation that you initiated.");
+        explanation.setText("This is the approval popup on your phone. In the AI chat where you opened your private AgentDroid URL, copy the 20-digit verification code from the latest response and paste it below. AI access stays off until you approve this matching request.");
         explanation.setTextColor(colorTextPrimary());
         explanation.setTextSize(13);
         content.addView(explanation);
 
+        TextView requesterLabel = new TextView(this);
+        requesterLabel.setText("REQUEST DETAILS");
+        requesterLabel.setTextColor(colorAccent());
+        requesterLabel.setTextSize(10);
+        requesterLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        requesterLabel.setPadding(0, dp(10), 0, dp(3));
+        content.addView(requesterLabel);
+
         TextView requester = new TextView(this);
-        requester.setText("SOURCE IP: " + requesterIp + "\nREPORTED DEVICE: " + requesterDevice + "\nBROWSER: " + requesterAgent);
+        requester.setText("Source IP: " + requesterIp + "\nReported device: " + requesterDevice + "\nBrowser: " + requesterAgent);
         requester.setTextColor(colorTextSecondary());
         requester.setTextSize(11);
         requester.setPadding(0, dp(8), 0, dp(5));
@@ -1067,26 +1117,53 @@ public final class MainActivity extends Activity {
         expiry.setPadding(0, dp(8), 0, dp(5));
         content.addView(expiry);
 
+        TextView queueInfo = new TextView(this);
+        queueInfo.setText("REQUEST QUEUE · Different public IPs are reviewed oldest-first, one at a time. A newer request from the same public IP expires its older pending code, so only the latest code works. Shared Wi-Fi or VPN users can share one public IP.");
+        queueInfo.setTextColor(colorTextSecondary());
+        queueInfo.setTextSize(11);
+        queueInfo.setPadding(0, dp(5), 0, dp(4));
+        content.addView(queueInfo);
+
+        TextView codeLabel = new TextView(this);
+        codeLabel.setText("20-DIGIT CODE FROM YOUR AI CHAT");
+        codeLabel.setTextColor(colorAccent());
+        codeLabel.setTextSize(10);
+        codeLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        codeLabel.setPadding(0, dp(10), 0, dp(5));
+        content.addView(codeLabel);
+
+        LinearLayout codeRow = new LinearLayout(this);
+        codeRow.setOrientation(LinearLayout.HORIZONTAL);
+        codeRow.setGravity(Gravity.CENTER_VERTICAL);
+        content.addView(codeRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         EditText verification = new EditText(this);
         verification.setSingleLine(true);
-        verification.setTextSize(18);
+        verification.setTextSize(17);
         verification.setTextColor(colorTextPrimary());
-        verification.setHint("Enter the 20-digit verification code");
+        verification.setHint("Paste the 20-digit code");
         verification.setInputType(InputType.TYPE_CLASS_NUMBER);
         verification.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
         verification.setPadding(dp(10), 0, dp(10), 0);
         verification.setBackground(cardBackground(colorField(), 9));
-        content.addView(verification, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)));
+        codeRow.addView(verification, new LinearLayout.LayoutParams(0, dp(50), 1f));
+
+        Button pasteCode = smallButton("Paste", true);
+        LinearLayout.LayoutParams pasteParams = new LinearLayout.LayoutParams(dp(76), dp(50));
+        pasteParams.leftMargin = dp(8);
+        codeRow.addView(pasteCode, pasteParams);
+        pasteCode.setOnClickListener(v -> pasteVerificationCode(verification));
 
         TextView caution = new TextView(this);
-        caution.setText("The code proves that this requester received the challenge. It does not cryptographically prove the requester is ChatGPT. Accept only when you have just opened your private URL to connect this conversation.");
+        caution.setText("Accepting grants this approved browser session access for up to 12 hours. It does not grant unrestricted control of Android. Approve only the request you just started.");
         caution.setTextColor(darkTheme ? Color.rgb(245, 190, 120) : Color.rgb(138, 75, 22));
         caution.setTextSize(11);
         caution.setPadding(0, dp(8), 0, 0);
         content.addView(caution);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Approve AI connection?")
+                .setTitle("Approve AI session?")
                 .setView(content)
                 .setNegativeButton("Reject this AI", null)
                 .setPositiveButton("Accept this AI", null)
@@ -1111,7 +1188,14 @@ public final class MainActivity extends Activity {
                 submitApprovalDecision(approvalId, "reject", "", dialog, accept, reject);
             });
         });
-        dialog.setOnDismissListener(ignored -> approvalDialogShowing = false);
+        activeApprovalDialog = dialog;
+        dialog.setOnDismissListener(ignored -> {
+            if (activeApprovalDialog == dialog) {
+                activeApprovalDialog = null;
+                activeApprovalId = "";
+                approvalDialogShowing = false;
+            }
+        });
         dialog.show();
     }
 
@@ -1126,7 +1210,16 @@ public final class MainActivity extends Activity {
         signalExecutor.execute(() -> {
             String failure = null;
             try {
-                SignalBridgeClient.decideApproval(base, token, approvalId, decision, code);
+                JSONObject result = SignalBridgeClient.decideApproval(base, token, approvalId, decision, code);
+                if ("accept".equals(decision)
+                        && (!result.optBoolean("access", false)
+                        || !"accepted".equals(result.optString("decision", "")))) {
+                    throw new IllegalStateException("The Worker did not confirm AI session access.");
+                }
+                if ("reject".equals(decision)
+                        && !"rejected".equals(result.optString("decision", ""))) {
+                    throw new IllegalStateException("The Worker did not confirm that the request was rejected.");
+                }
             } catch (Exception e) {
                 failure = e.getMessage();
             }
@@ -1136,10 +1229,18 @@ public final class MainActivity extends Activity {
                 if (error == null) {
                     dialog.dismiss();
                     shownApprovalRequests.add(approvalId);
-                    appendOutput("REMOTE CONNECTION · " + approvalId.substring(0, Math.min(8, approvalId.length())) +
-                            " · " + ("accept".equals(decision) ? "APPROVED for 12 hours" : "REJECTED"));
+                    if ("accept".equals(decision)) {
+                        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                                .putLong(PREF_SIGNAL_SESSION_EXPIRES_AT,
+                                        System.currentTimeMillis() + 12L * 60L * 60L * 1000L)
+                                .apply();
+                        appendOutput("AI ACCESS · APPROVED · This session is authorized for up to 12 hours. Keep AgentDroid on its main browser screen to receive on-device browser commands.");
+                    } else {
+                        appendOutput("AI ACCESS · REQUEST REJECTED · No access was granted to this request.");
+                    }
+                    updateSignalAccessStatus();
                     setStatus("SIGNAL BRIDGE · " + ("accept".equals(decision) ? "SESSION APPROVED" : "REQUEST REJECTED"));
-                    Toast.makeText(this, "Connection " + ("accept".equals(decision) ? "approved." : "rejected."), Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "AI session " + ("accept".equals(decision) ? "approved." : "rejected."), Toast.LENGTH_LONG).show();
                 } else if (error.contains("HTTP 410") || error.contains("no longer pending")) {
                     dialog.dismiss();
                     appendOutput("CONNECTION APPROVAL · Request expired. Ask the requester to reopen the private URL for a new challenge.");
@@ -1152,6 +1253,76 @@ public final class MainActivity extends Activity {
                 }
             });
         });
+    }
+
+    private void pasteVerificationCode(EditText target) {
+        try {
+            android.content.ClipboardManager clipboard =
+                    (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard == null || !clipboard.hasPrimaryClip()) {
+                target.setError("Copy the 20-digit code from your AI chat first.");
+                return;
+            }
+            android.content.ClipData clip = clipboard.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) {
+                target.setError("The clipboard is empty.");
+                return;
+            }
+            CharSequence copied = clip.getItemAt(0).coerceToText(this);
+            String digits = copied == null ? "" : copied.toString().replaceAll("[^0-9]", "");
+            if (digits.length() != 20) {
+                target.setError("Clipboard must contain the exact 20-digit code.");
+                return;
+            }
+            target.setText(digits);
+            target.setSelection(digits.length());
+        } catch (RuntimeException error) {
+            target.setError("Could not read the clipboard. Paste the code manually.");
+        }
+    }
+
+    private void updateSignalAccessStatus() {
+        if (signalAccessStatus == null) return;
+        long expiresAt = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getLong(PREF_SIGNAL_SESSION_EXPIRES_AT, 0L);
+        if (expiresAt > System.currentTimeMillis()) {
+            String expiry = new java.text.SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
+                    .format(new java.util.Date(expiresAt));
+            setSignalAccessMessage("AI ACCESS APPROVED · until " + expiry
+                    + "\nSupported remote commands are authorized. Keep AgentDroid on this main screen to receive on-device browser tasks. Website inspection still needs JavaScript enabled for the current site.", true);
+        } else {
+            if (expiresAt > 0) {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .remove(PREF_SIGNAL_SESSION_EXPIRES_AT).apply();
+            }
+            setSignalAccessMessage("AI ACCESS OFF · No owner-approved session. Open your private URL in your AI chat; enter the 20-digit challenge in the approval popup on this main screen.", false);
+        }
+    }
+
+    private void setPendingApprovalStatus(int pendingCount) {
+        long expiresAt = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getLong(PREF_SIGNAL_SESSION_EXPIRES_AT, 0L);
+        String queue = pendingCount > 1
+                ? pendingCount + " distinct public-IP requests are waiting in arrival order."
+                : "One public-IP request is waiting for owner review.";
+        if (expiresAt > System.currentTimeMillis()) {
+            String expiry = new java.text.SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
+                    .format(new java.util.Date(expiresAt));
+            setSignalAccessMessage("AI SESSION ACTIVE · until " + expiry
+                    + "\nANOTHER REQUEST IS WAITING · " + queue
+                    + " Only the request shown in the current popup is being reviewed.", true);
+        } else {
+            setSignalAccessMessage("AI ACCESS OFF · " + queue
+                    + " The next request is shown in the approval popup. No new access is granted until its matching code is accepted.", false);
+        }
+    }
+
+    private void setSignalAccessMessage(String message, boolean approved) {
+        if (signalAccessStatus == null) return;
+        signalAccessStatus.setText(message);
+        signalAccessStatus.setTextColor(approved ? colorAccentText() : colorTextSecondary());
+        signalAccessStatus.setBackground(cardBackground(
+                approved ? colorAccentSurface() : colorField(), 10));
     }
 
     private void handleSignalJob(JSONObject job) {
@@ -1268,6 +1439,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        updateSignalAccessStatus();
         publishDeviceProfile();
         startSignalPolling();
     }

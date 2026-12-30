@@ -47,6 +47,11 @@ public final class SignalSettingsActivity extends Activity {
     private EditText baseUrl;
     private EditText controlCode;
     private EditText setupCode;
+    private TextView setupNote;
+    private Button restoreSetupSecretButton;
+    private Button toggleSetupSecretButton;
+    private Button copySetupSecretButton;
+    private boolean setupSecretVisible;
     private TextView status;
     private TextView accessUrl;
     private Button pairButton;
@@ -173,7 +178,7 @@ public final class SignalSettingsActivity extends Activity {
 
         LinearLayout aiAccessCard = card(root);
         aiAccessCard.addView(sectionHeading("AI WEBSITE ACCESS"));
-        TextView aiAccessNote = text("Enable AI assistant and search-crawler access for a website managed in your Cloudflare account. AgentDroid applies the change directly through the Cloudflare API. AI model-training preferences and unrelated security settings are preserved.");
+        TextView aiAccessNote = text("This controls whether public AI assistants and search crawlers may fetch a website in your Cloudflare account. It does not connect ChatGPT to this phone or approve a private AgentDroid session. AgentDroid applies the change directly through Cloudflare while preserving AI model-training preferences.");
         aiAccessNote.setTextColor(secondary);
         aiAccessCard.addView(aiAccessNote);
 
@@ -241,13 +246,13 @@ public final class SignalSettingsActivity extends Activity {
         setupGuide.setOnClickListener(v -> showCloudflareSetupGuide());
 
         LinearLayout codeCard = card(root);
-        codeCard.addView(sectionHeading("PRIVATE ACCESS CODE"));
-        codeCard.addView(label("12-digit control code"));
+        codeCard.addView(sectionHeading("12-DIGIT PRIVATE URL CODE"));
+        codeCard.addView(label("12-digit code used in the private URL"));
         controlCode = field("12-digit code (hidden)", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         controlCode.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12)});
         controlCode.setSingleLine(true);
         codeCard.addView(controlCode, matchWrap());
-        TextView codeNote = text("Saved encrypted on this device as soon as all 12 digits are entered. It only starts an approval request; it does not grant access.");
+        TextView codeNote = text("Saved encrypted on this phone. This code forms part of the private URL and only starts a connection request. It is not the Worker setup secret or the 20-digit approval code, and it does not grant AI access by itself.");
         codeNote.setTextColor(secondary);
         codeCard.addView(codeNote);
 
@@ -260,14 +265,45 @@ public final class SignalSettingsActivity extends Activity {
         generate.setOnClickListener(v -> generateControlCode());
 
         LinearLayout setupCard = card(root);
-        setupCard.addView(sectionHeading("ONE-TIME PAIRING"));
-        setupCard.addView(label("Worker setup secret"));
-        setupCode = field("Cloudflare SETUP_CODE (24+ characters)",
+        setupCard.addView(sectionHeading("WORKER PAIRING SECRET"));
+        setupCard.addView(label("Cloudflare SETUP_CODE"));
+        setupCode = field("Worker setup secret (24+ characters)",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        setupCode.setSingleLine(true);
+        setupCode.setSaveEnabled(false);
         setupCard.addView(setupCode, matchWrap());
-        TextView setupNote = text("This secret is used only to pair or replace this phone. It is never shared with ChatGPT or stored by AgentDroid.");
+        setupNote = text("Used only to pair or intentionally re-pair this phone; a paired phone does not need it for routine AI approvals. It is never sent to the AI chat. AgentDroid saves the active secret encrypted on this device so it can be restored later. Cloudflare cannot reveal a secret that an older app version already discarded; a new hosting deployment creates a replacement.");
+
         setupNote.setTextColor(secondary);
+        setupNote.setTextSize(12);
         setupCard.addView(setupNote);
+
+        restoreSetupSecretButton = button("Restore saved secret");
+        restoreSetupSecretButton.setTextColor(accent);
+        restoreSetupSecretButton.setBackground(roundRect(colorAccentSurface(), 12, colorAccentBorder()));
+        LinearLayout.LayoutParams restoreParams = matchWrap();
+        restoreParams.topMargin = dp(8);
+        setupCard.addView(restoreSetupSecretButton, restoreParams);
+        restoreSetupSecretButton.setOnClickListener(v -> restoreSavedWorkerSetupSecret());
+
+        LinearLayout setupActions = new LinearLayout(this);
+        setupActions.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams setupActionsParams = matchWrap();
+        setupActionsParams.topMargin = dp(6);
+        setupCard.addView(setupActions, setupActionsParams);
+        toggleSetupSecretButton = button("Show");
+        toggleSetupSecretButton.setTextColor(accent);
+        toggleSetupSecretButton.setBackground(roundRect(colorAccentSurface(), 12, colorAccentBorder()));
+        setupActions.addView(toggleSetupSecretButton, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        toggleSetupSecretButton.setOnClickListener(v -> toggleWorkerSetupSecretVisibility());
+        copySetupSecretButton = button("Copy");
+        copySetupSecretButton.setTextColor(accent);
+        copySetupSecretButton.setBackground(roundRect(colorAccentSurface(), 12, colorAccentBorder()));
+        LinearLayout.LayoutParams copySecretParams = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        copySecretParams.leftMargin = dp(8);
+        setupActions.addView(copySetupSecretButton, copySecretParams);
+        copySetupSecretButton.setOnClickListener(v -> copyWorkerSetupSecret());
+
         pairButton = button("Pair and activate private URL");
         pairButton.setTextSize(15);
         pairButton.setBackground(roundRect(accent, 13, accent));
@@ -321,12 +357,26 @@ public final class SignalSettingsActivity extends Activity {
         actions.addView(copy, copyParams);
         copy.setOnClickListener(v -> copyAccessUrl());
 
+        LinearLayout accessFlowCard = card(root);
+        accessFlowCard.addView(sectionHeading("HOW PRIVATE AI ACCESS WORKS"));
+        TextView accessFlow = text("1. Copy the Private Connection URL and open it in the AI chat you want to connect.\n\n"
+                + "2. Keep AgentDroid on its main browser screen. A popup titled “Approve AI connection?” appears automatically when a request arrives.\n\n"
+                + "3. Copy the 20-digit code from that AI chat into the popup on the main screen, then tap “Accept this AI”.");
+        accessFlow.setTextColor(primary);
+        accessFlow.setTextSize(13);
+        accessFlow.setLineSpacing(dp(3), 1f);
+        accessFlowCard.addView(accessFlow);
+        TextView accessLimit = text("Approval lasts up to 12 hours and allows supported AgentDroid commands. It is not unrestricted Android control. Page inspection needs JavaScript enabled for that website. Different public IPs are reviewed oldest-first, one popup at a time. A newer request from the same public IP expires the previous pending code; shared Wi-Fi and VPN users may share one public IP. The AI website-crawling setting above is separate.");
+        accessLimit.setTextColor(secondary);
+        accessLimit.setTextSize(12);
+        accessFlowCard.addView(accessLimit);
+
         LinearLayout securityCard = card(root);
         securityCard.setBackground(roundRect(colorWarningSurface(), 12, colorWarningBorder()));
-        TextView securityTitle = sectionHeading("APPROVAL IS ALWAYS REQUIRED");
+        TextView securityTitle = sectionHeading("THREE DIFFERENT CODES");
         securityTitle.setTextColor(colorWarningTitle());
         securityCard.addView(securityTitle);
-        TextView warning = text("The 20-digit challenge must be entered here and explicitly accepted. Acceptance grants one 12-hour session. Rejecting permanently denies that request. This verifies the approved browser session, not the requester's real-world identity.");
+        TextView warning = text("12 digits = private URL request code.\nWorker SETUP_CODE = pairs this phone with your Cloudflare Worker.\n20 digits = one-time approval challenge, entered only in the popup on the main AgentDroid browser screen — never in Signal Settings.");
         warning.setTextColor(colorWarningText());
         warning.setTextSize(13);
         securityCard.addView(warning);
@@ -411,6 +461,16 @@ public final class SignalSettingsActivity extends Activity {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         baseUrl.setText(prefs.getString("signal_bridge_url", ""));
         cloudflareCustomHostname.setText(prefs.getString("signal_cloudflare_custom_hostname", ""));
+        try {
+            String savedSetupSecret = BridgeCredentialStore.readWorkerSetupSecret(this);
+            if (!savedSetupSecret.isEmpty()) {
+                setupCode.setText(savedSetupSecret);
+                setupNote.setText("Current Worker SETUP_CODE restored from encrypted on-device storage. It remains available after pairing; a future Worker deployment will replace it with a new secret.");
+            }
+        } catch (Exception setupSecretError) {
+            setupNote.setText("The saved Worker setup secret could not be decrypted. Re-enter the current SETUP_CODE from your deployment record.");
+            setupNote.setTextColor(colorError());
+        }
         String base = SignalBridgeClient.normalizeBaseUrl(baseUrl.getText().toString());
         if (base != null) accessUrl.setText("Private access URL is hidden. Use Copy private URL only when you need the link.");
         try {
@@ -604,6 +664,53 @@ public final class SignalSettingsActivity extends Activity {
         return true;
     }
 
+    private void restoreSavedWorkerSetupSecret() {
+        try {
+            String saved = BridgeCredentialStore.readWorkerSetupSecret(this);
+            if (saved.isEmpty()) {
+                setupNote.setText("No encrypted Worker setup secret is saved on this phone yet. Enter the current SETUP_CODE from your Cloudflare deployment.");
+                setupNote.setTextColor(colorWarningTitle());
+                return;
+            }
+            setupCode.setText(saved);
+            setupNote.setText("Current Worker SETUP_CODE restored from encrypted on-device storage.");
+            setupNote.setTextColor(colorAccent());
+            Toast.makeText(this, "Saved Worker setup secret restored.", Toast.LENGTH_SHORT).show();
+        } catch (Exception error) {
+            setupNote.setText("Could not restore the encrypted Worker setup secret: " + safeError(error));
+            setupNote.setTextColor(colorError());
+        }
+    }
+
+    private void toggleWorkerSetupSecretVisibility() {
+        setupSecretVisible = !setupSecretVisible;
+        int selection = Math.max(0, setupCode.getSelectionStart());
+        setupCode.setInputType(InputType.TYPE_CLASS_TEXT
+                | (setupSecretVisible ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                : InputType.TYPE_TEXT_VARIATION_PASSWORD));
+        setupCode.setSelection(Math.min(selection, setupCode.length()));
+        toggleSetupSecretButton.setText(setupSecretVisible ? "Hide" : "Show");
+    }
+
+    private void copyWorkerSetupSecret() {
+        String value = setupCode.getText().toString().trim();
+        if (value.isEmpty()) {
+            restoreSavedWorkerSetupSecret();
+            value = setupCode.getText().toString().trim();
+        }
+        if (value.length() < 24) {
+            Toast.makeText(this, "No Worker setup secret is available to copy.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard == null) {
+            Toast.makeText(this, "Clipboard is unavailable.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        clipboard.setPrimaryClip(ClipData.newPlainText("AgentDroid Worker SETUP_CODE", value));
+        Toast.makeText(this, "Worker setup secret copied. Treat it as a password.", Toast.LENGTH_LONG).show();
+    }
+
     private void generateControlCode() {
         controlCode.setText(createControlCode());
         status.setText("New 12-digit URL code generated. Pair to activate it.");
@@ -627,6 +734,7 @@ public final class SignalSettingsActivity extends Activity {
         }
 
         try {
+            BridgeCredentialStore.saveWorkerSetupSecret(this, setup);
             BridgeCredentialStore.saveControlCode(this, code);
             boolean urlSaved = getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                     .putString("signal_bridge_url", base).commit();
@@ -660,7 +768,9 @@ public final class SignalSettingsActivity extends Activity {
                 runOnUiThread(() -> {
                     pairButton.setEnabled(true);
                     if (testWorkerButton != null) testWorkerButton.setEnabled(true);
-                    setupCode.setText("");
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                            .remove("signal_ai_session_expires_at").apply();
+                    setupNote.setText("Worker SETUP_CODE is saved encrypted on this phone and can be restored here whenever you need to re-pair.");
                     accessUrl.setText("Private access URL is hidden. Use Copy private URL only when you need the link.");
                     status.setText("PAIRED · 12-digit URL code · " + SignalBridgeClient.getLastProtocolLabel()
                             + " transport · device token encrypted on this phone. All previous sessions have been invalidated.");
@@ -850,7 +960,7 @@ public final class SignalSettingsActivity extends Activity {
                 + "1. Enter the custom hostname, Account ID and API Token in Automatic Cloud Hosting.\n"
                 + "2. Optionally tap Verify Cloudflare access. This is read-only; the Host button also verifies access automatically.\n"
                 + "3. Tap Host AgentDroid on Cloudflare and confirm. AgentDroid creates or reuses its D1 database, applies only missing migrations, generates a SETUP_CODE, updates its Worker script in place and reasserts the custom-domain attachment. It does not delete the hostname binding or Worker script during updates. If a different Worker currently owns the hostname, AgentDroid uses Cloudflare's override_existing_origin API option after confirmation; the previous Worker script and its data remain intact. The final readiness gate is one GET to https://<hostname>/api/health. If Android's resolver fails, AgentDroid retries hostname lookup securely through Cloudflare DNS-over-HTTPS before reporting failure. The Repair Cloudflare hostname button can reassert the attachment without uploading a Worker or changing D1.\n\n"
-                + "The API token is used directly with Cloudflare over HTTPS. After successful verification, the Account ID and token are saved in encrypted on-device storage backed by Android Keystore, not as plain app preferences and never in the Worker. The token field is cleared when hosting starts to reduce on-screen exposure; the encrypted setting remains available when you reopen this screen. The app generates and installs SETUP_CODE itself; you do not need to run openssl or wrangler secret put.\n\n"
+                + "The API token is used directly with Cloudflare over HTTPS. After successful verification, the Account ID and token are saved in encrypted on-device storage backed by Android Keystore, not as plain app preferences and never in the Worker. The token field is cleared when hosting starts to reduce on-screen exposure; the encrypted setting remains available when you reopen this screen. AgentDroid also saves the active Worker SETUP_CODE encrypted on this phone and keeps it available after pairing. Cloudflare does not reveal an existing secret value through its API, so a secret cleared by an older app build cannot be recovered unless you already kept a copy; a future hosting deployment creates and stores a replacement. The app generates and installs SETUP_CODE itself; you do not need to run openssl or wrangler secret put.\n\n"
                 + "Cloudflare creates the DNS record and HTTPS certificate for your custom hostname. Browser Run - Edit is not required because the Worker uses the BROWSER binding. Keep AgentDroid open until deployment and pairing report success. A separate workers.dev test address can be enabled manually in Cloudflare if you need one.";
 
         new AlertDialog.Builder(this)
@@ -1173,6 +1283,8 @@ public final class SignalSettingsActivity extends Activity {
                 runOnUiThread(() -> {
                     baseUrl.setText(deployed.baseUrl);
                     setupCode.setText(deployed.setupCode);
+                    setupNote.setText("New Worker SETUP_CODE saved encrypted on this phone. It remains available after pairing and can be restored here.");
+                    setupNote.setTextColor(colorAccent());
                     accessUrl.setText("Private access URL is hidden. Use Copy private URL only when you need the link.");
                     status.setText("Cloudflare Worker deployed. Pairing this phone…");
                     cloudflareDeployStatus.setText("Worker and D1 are online. Pairing this Android device…");
@@ -1207,7 +1319,9 @@ public final class SignalSettingsActivity extends Activity {
 
                 runOnUiThread(() -> {
                     baseUrl.setText(deployed.baseUrl);
-                    setupCode.setText("");
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                            .remove("signal_ai_session_expires_at").apply();
+                    setupNote.setText("Worker SETUP_CODE is saved encrypted on this phone. Restore it here to re-pair after a device reset or credential replacement.");
                     accessUrl.setText("Private access URL is hidden. Use Copy private URL only when you need the link.");
                     status.setText("PAIRED · Cloudflare Worker · D1 database · device token encrypted on this phone.");
                     cloudflareDeployStatus.setText("HOSTED AND CONNECTED · Final check: GET " + healthUrl
@@ -1226,6 +1340,8 @@ public final class SignalSettingsActivity extends Activity {
                     if (partial != null) {
                         baseUrl.setText(partial.baseUrl);
                         setupCode.setText(partial.setupCode);
+                        setupNote.setText("Worker SETUP_CODE is saved encrypted on this phone. Use Restore saved secret if this field is cleared.");
+                        setupNote.setTextColor(colorAccent());
                         accessUrl.setText("Private access URL is hidden. Use Copy private URL only when you need the link.");
                         if (phoneDnsUnavailable) {
                             status.setText("HOSTED · Worker and D1 deployed. This phone's DNS lookup is still pending.");
@@ -1240,7 +1356,9 @@ public final class SignalSettingsActivity extends Activity {
                             cloudflareDeployStatus.setTextColor(colorError());
                         }
                     } else {
-                        cloudflareDeployStatus.setText("Cloudflare deployment failed: " + detail);
+                        restoreSavedWorkerSetupSecret();
+                        cloudflareDeployStatus.setText("Cloudflare deployment failed: " + detail
+                                + "\nAgentDroid restored the last encrypted Worker setup secret saved on this phone, if available.");
                         cloudflareDeployStatus.setTextColor(colorError());
                     }
                 });

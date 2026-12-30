@@ -216,11 +216,12 @@ async function createApproval(request: Request, env: Env): Promise<Response> {
   const recent = await env.DB.prepare(
     "SELECT COUNT(*) AS total FROM approval_requests WHERE requester_ip_hash = ? AND created_at > ?"
   ).bind(ipHash, now - 10 * 60 * 1000).first();
-  if (Number(recent?.total || 0) >= 3) return json({ error: "Too many new connection attempts from this network. Try again later." }, 429);
+  if (Number(recent?.total || 0) >= 10) return json({ error: "Too many connection attempts from this network. Try again later." }, 429);
 
   const pending = await env.DB.prepare(
-    "SELECT COUNT(*) AS total FROM approval_requests WHERE status = 'pending' AND expires_at > ?"
-  ).bind(now).first();
+    "SELECT COUNT(*) AS total FROM approval_requests " +
+    "WHERE status = 'pending' AND expires_at > ? AND requester_ip_hash != ?"
+  ).bind(now, ipHash).first();
   if (Number(pending?.total || 0) >= 5) return json({ error: "There are already several pending connection approvals. Review them in AgentDroid first." }, 429);
 
   const approvalId = crypto.randomUUID();
@@ -231,11 +232,16 @@ async function createApproval(request: Request, env: Env): Promise<Response> {
   const userAgent = (request.headers.get("User-Agent") || "Unknown browser").slice(0, 140);
   const blocked = await env.DB.prepare("SELECT ip_hash FROM blocked_requesters WHERE ip_hash = ?").bind(ipHash).first();
   if (blocked) return json({ error: "This requester network is blocked by the device owner." }, 403);
-  await env.DB.prepare(
+  const expireOlderSameIp = env.DB.prepare(
+    "UPDATE approval_requests SET status = 'expired', decision_at = ? " +
+    "WHERE requester_ip_hash = ? AND status = 'pending' AND expires_at > ?"
+  ).bind(now, ipHash, now);
+  const insertLatest = env.DB.prepare(
     "INSERT INTO approval_requests " +
     "(approval_id, challenge_hash, session_hash, status, created_at, expires_at, session_expires_at, decision_at, attempts, requester_ip_hash, requester_agent, requester_ip) " +
     "VALUES (?, ?, ?, 'pending', ?, ?, NULL, NULL, 0, ?, ?, ?)"
-  ).bind(approvalId, challengeHash, sessionHash, now, now + APPROVAL_TTL_MS, ipHash, userAgent, ip).run();
+  ).bind(approvalId, challengeHash, sessionHash, now, now + APPROVAL_TTL_MS, ipHash, userAgent, ip);
+  await env.DB.batch([expireOlderSameIp, insertLatest]);
 
   return json({
     status: "awaiting_owner_approval",
@@ -806,7 +812,7 @@ export default {
       ).bind(now).run();
       const rows = await env.DB.prepare(
         "SELECT approval_id, created_at, expires_at, requester_agent, requester_ip " +
-        "FROM approval_requests WHERE status = 'pending' AND expires_at > ? ORDER BY created_at DESC LIMIT 5"
+        "FROM approval_requests WHERE status = 'pending' AND expires_at > ? ORDER BY created_at ASC LIMIT 5"
       ).bind(now).all();
       const requests = (rows.results || []).map((row: any) => ({
         ...row,

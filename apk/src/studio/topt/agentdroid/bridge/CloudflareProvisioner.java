@@ -353,8 +353,23 @@ public final class CloudflareProvisioner {
         progress(listener, "Checking the current Worker attached to " + hostname + " without detaching it…");
         validateExistingHostnameBinding(account, name, hostname, token, listener);
 
+        String previousSetupCode = BridgeCredentialStore.readWorkerSetupSecret(context);
+        BridgeCredentialStore.saveWorkerSetupSecret(context, setupCode);
         progress(listener, "Updating the AgentDroid Worker script in place while keeping its Custom Domain attached…");
-        uploadWorker(context, account, name, databaseId, setupCode, token);
+        try {
+            uploadWorker(context, account, name, databaseId, setupCode, token);
+        } catch (Exception uploadError) {
+            try {
+                if (previousSetupCode.isEmpty()) {
+                    BridgeCredentialStore.clearWorkerSetupSecret(context);
+                } else {
+                    BridgeCredentialStore.saveWorkerSetupSecret(context, previousSetupCode);
+                }
+            } catch (Exception restoreError) {
+                uploadError.addSuppressed(restoreError);
+            }
+            throw uploadError;
+        }
 
         progress(listener, "Confirming the existing Cloudflare hostname attachment…");
         attachWorkerDomain(account, name, hostname, token);

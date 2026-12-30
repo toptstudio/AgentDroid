@@ -299,4 +299,40 @@ if ! grep -Fq 'Zone: Zone Read' "$SIGNAL_SETTINGS" \
     exit 1
 fi
 
+if ! grep -Fq 'public static void saveWorkerSetupSecret' "$CREDENTIAL_STORE" \
+        || ! grep -Fq 'public static String readWorkerSetupSecret' "$CREDENTIAL_STORE" \
+        || ! grep -Fq 'saveWorkerSetupSecret(context, setupCode)' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq 'BridgeCredentialStore.readWorkerSetupSecret(this)' "$SIGNAL_SETTINGS"; then
+    echo 'The current Cloudflare Worker SETUP_CODE must be persisted and restored using encrypted on-device storage.' >&2
+    exit 1
+fi
+if grep -Fq 'setupCode.setText("");' "$SIGNAL_SETTINGS"; then
+    echo 'Successful pairing must not discard the recoverable Worker setup secret from the settings screen.' >&2
+    exit 1
+fi
+if ! grep -Fq 'restoreSavedWorkerSetupSecret' "$SIGNAL_SETTINGS" \
+        || ! grep -Fq 'toggleWorkerSetupSecretVisibility' "$SIGNAL_SETTINGS" \
+        || ! grep -Fq 'copyWorkerSetupSecret' "$SIGNAL_SETTINGS"; then
+    echo 'Signal settings must provide restore, show and copy actions for the encrypted Worker setup secret.' >&2
+    exit 1
+fi
+if ! grep -Fq 'pasteVerificationCode(verification)' "$MAIN_ACTIVITY" \
+        || ! grep -Fq 'PREF_SIGNAL_SESSION_EXPIRES_AT' "$MAIN_ACTIVITY" \
+        || ! grep -Fq 'AI ACCESS OFF' "$MAIN_ACTIVITY"; then
+    echo 'The AI approval popup must support code paste and the main screen must show explicit session-access status.' >&2
+    exit 1
+fi
+if ! grep -Fq 'popup on the main AgentDroid browser screen' "$SIGNAL_SETTINGS" \
+        || ! grep -Fq 'does not approve a private AgentDroid session' "$SIGNAL_SETTINGS"; then
+    echo 'Signal settings must distinguish the private device session from public AI crawler preferences.' >&2
+    exit 1
+fi
+
+if ! grep -Fq 'await env.DB.batch([expireOlderSameIp, insertLatest])' "$ROOT/bridge/cloudflare/src/index.ts" \
+        || ! grep -Fq 'ORDER BY created_at ASC LIMIT 5' "$ROOT/bridge/cloudflare/src/index.ts" \
+        || ! grep -Fq 'requester_ip_hash != ?' "$ROOT/bridge/cloudflare/src/index.ts"; then
+    echo 'Pending AI approvals must collapse to the newest challenge per source IP and be served oldest-first across distinct IPs.' >&2
+    exit 1
+fi
+
 printf 'Source policy checks passed.\n'

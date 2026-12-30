@@ -26,6 +26,8 @@ public final class BridgeCredentialStore {
     private static final String DEVICE_IV = "device_iv";
     private static final String WORKER_NAME_CIPHER = "cloudflare_worker_name_cipher";
     private static final String WORKER_NAME_IV = "cloudflare_worker_name_iv";
+    private static final String WORKER_SETUP_CIPHER = "cloudflare_worker_setup_cipher";
+    private static final String WORKER_SETUP_IV = "cloudflare_worker_setup_iv";
     private static final String CLOUDFLARE_ACCOUNT_CIPHER = "cloudflare_account_cipher";
     private static final String CLOUDFLARE_ACCOUNT_IV = "cloudflare_account_iv";
     private static final String CLOUDFLARE_API_TOKEN_CIPHER = "cloudflare_api_token_cipher";
@@ -78,6 +80,36 @@ public final class BridgeCredentialStore {
     public static String readCloudflareWorkerName(Context context) throws Exception {
         return read(context, WORKER_NAME_CIPHER, WORKER_NAME_IV,
                 "AgentDroid:cloudflare-worker-name:v1");
+    }
+
+    public static void saveWorkerSetupSecret(Context context, String value) throws Exception {
+        String secret = value == null ? "" : value.trim();
+        if (secret.length() < 24 || secret.length() > 256) {
+            throw new IllegalArgumentException("Worker SETUP_CODE must contain at least 24 characters.");
+        }
+        for (int i = 0; i < secret.length(); i++) {
+            if (Character.isWhitespace(secret.charAt(i)) || Character.isISOControl(secret.charAt(i))) {
+                throw new IllegalArgumentException("Worker SETUP_CODE must be one continuous value.");
+            }
+        }
+        save(context, WORKER_SETUP_CIPHER, WORKER_SETUP_IV,
+                "AgentDroid:cloudflare-worker-setup:v1", secret);
+    }
+
+    public static String readWorkerSetupSecret(Context context) throws Exception {
+        return read(context, WORKER_SETUP_CIPHER, WORKER_SETUP_IV,
+                "AgentDroid:cloudflare-worker-setup:v1");
+    }
+
+    public static boolean hasWorkerSetupSecret(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE);
+        return prefs.contains(WORKER_SETUP_CIPHER) && prefs.contains(WORKER_SETUP_IV);
+    }
+
+    public static void clearWorkerSetupSecret(Context context) throws IOException {
+        boolean removed = context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
+                .remove(WORKER_SETUP_CIPHER).remove(WORKER_SETUP_IV).commit();
+        if (!removed) throw new IOException("Could not remove the saved Worker setup secret.");
     }
 
     public static void saveCloudflareCredentials(Context context, String accountId,
