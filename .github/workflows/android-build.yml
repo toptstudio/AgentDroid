@@ -116,6 +116,28 @@ jobs:
           }
           printf 'APP_VERSION_CODE=%s\n' "$APP_VERSION_CODE" >> "$GITHUB_ENV"
 
+      - name: Set up Node.js for the embedded Cloudflare Worker
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Bundle Cloudflare Worker for the Android in-app deployer
+        working-directory: bridge/cloudflare
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          npm install
+          npm run bundle
+          BUNDLE_DIR="$GITHUB_WORKSPACE/.build/cloudflare-worker"
+          mapfile -t WORKER_FILES < <(find "$BUNDLE_DIR" -maxdepth 1 -type f \\( -name '*.js' -o -name '*.mjs' \\) ! -name '*.map' -print)
+          [[ ${#WORKER_FILES[@]} -eq 1 ]] || {
+            echo "Expected one bundled Worker entry point, found ${#WORKER_FILES[@]}." >&2
+            find "$BUNDLE_DIR" -maxdepth 1 -type f -print >&2
+            exit 1
+          }
+          cp "${WORKER_FILES[0]}" "$BUNDLE_DIR/worker.mjs"
+          test -s "$BUNDLE_DIR/worker.mjs"
+
       - name: Build, shrink, optimize, obfuscate and sign APK
         shell: bash
         run: bash ./build.sh
