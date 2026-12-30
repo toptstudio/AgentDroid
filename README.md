@@ -98,7 +98,7 @@ The Actions artifact also contains only the APK. CI assigns each run a higher An
 
 ## Signing
 
-AgentDroid uses the fixed PKCS#12 debug keystore at `apk/signing/agentdroid-debug.keystore` (alias `androiddebugkey`, password `android`). Every local and GitHub Actions build uses that same key. Certificate SHA-256: `27:41:BD:32:88:E0:1C:15:02:43:B1:96:45:EE:FB:7B:91:09:A5:3A:E5:04:3B:F6:83:8A:F1:25:C2:35:CC:D7`.
+AgentDroid uses the fixed PKCS#12 debug keystore at `apk/signing/agentdroid-debug.keystore.b64` (decoded during build) (alias `androiddebugkey`, password `android`). Every local and GitHub Actions build uses that same key. Certificate SHA-256: `27:41:BD:32:88:E0:1C:15:02:43:B1:96:45:EE:FB:7B:91:09:A5:3A:E5:04:3B:F6:83:8A:F1:25:C2:35:CC:D7`.
 
 This debug key is publicly stored in the repository for repeatable development builds. It must not be used for Play Store or production distribution.
 
