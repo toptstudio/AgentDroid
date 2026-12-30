@@ -364,20 +364,8 @@ public final class CloudflareProvisioner {
         BridgeCredentialStore.saveCloudflareWorkerName(context, name);
 
         String baseUrl = "https://" + hostname;
-        progress(listener, "Checking Cloudflare DNS, the HTTPS certificate and D1 health from this phone…");
-        JSONObject health = null;
-        try {
-            health = awaitCustomDomainHealth(baseUrl, listener);
-        } catch (Exception healthError) {
-            if (!isPhoneDnsResolutionFailure(healthError)) throw healthError;
-            progress(listener, "Cloudflare has deployed the Worker and attached " + hostname
-                    + ", but Android cannot resolve the hostname yet. Keeping the deployment and pairing secret so this phone can retry pairing after DNS becomes available…");
-        }
-        if (health != null && (!"ready".equals(health.optString("database"))
-                || !"ready".equals(health.optString("schema"))
-                || !"configured".equals(health.optString("pairing_secret")))) {
-            throw new IllegalStateException("The Worker was uploaded, but its custom-domain health check is not ready. Check the D1 schema and Browser Run setup in Cloudflare.");
-        }
+        progress(listener, "Custom domain attached. The final readiness step will request "
+                + baseUrl + "/api/health directly before pairing this phone; no five-minute DNS polling countdown is used.");
         return new Deployment(name, databaseName, databaseId, baseUrl, setupCode);
     }
 
@@ -493,120 +481,26 @@ public final class CloudflareProvisioner {
         }
     }
 
-    private static JSONObject awaitCustomDomainHealth(String baseUrl,
-                                                       ProgressListener listener) throws Exception {
-        final long timeoutNanos = TimeUnit.SECONDS.toNanos(300L);
-        final long deadline = System.nanoTime() + timeoutNanos;
-        long delaySeconds = 2L;
-        Exception lastError = null;
-        String lastStage = "Waiting for DNS and HTTPS";
-        while (true) {
-            try {
-                progress(listener, "Cloudflare attached the custom domain. Checking its HTTPS health endpoint…");
-                return SignalBridgeClient.checkHealth(baseUrl);
-            } catch (Exception error) {
-                if (!isCustomDomainRoutePending(error)) {
-                    throw new IllegalStateException("The custom domain is attached, but its HTTPS health check failed: "
-                            + safeNetworkFailure(error), error);
-                }
-                lastError = error;
-                lastStage = customDomainPendingStage(error);
-                long remainingNanos = deadline - System.nanoTime();
-                if (remainingNanos <= 0L) break;
-                long elapsedSeconds = 300L - TimeUnit.NANOSECONDS.toSeconds(remainingNanos);
-                progress(listener, "Custom domain attached. " + lastStage
-                        + " Retrying for up to 5 minutes (" + elapsedSeconds + "s elapsed)…");
-                long remainingMillis = TimeUnit.NANOSECONDS.toMillis(remainingNanos);
-                Thread.sleep(Math.min(TimeUnit.SECONDS.toMillis(delaySeconds), remainingMillis));
-                delaySeconds = Math.min(delaySeconds * 2L, 10L);
-            }
+    public static void requireReadyHealth(JSONObject health) {
+        if (health == null) {
+            throw new IllegalStateException("The final GET /api/health returned no JSON response.");
         }
-        throw new IllegalStateException("Cloudflare attached " + baseUrl
-                + ", but the HTTPS health check did not become ready within 5 minutes. Last state: "
-                + lastStage + ". Last error: " + safeNetworkFailure(lastError)
-                + ". Check that toptstudio.xyz is Active in Cloudflare and its registrar nameservers point to Cloudflare. Also check DNSSEC and CAA restrictions. The Worker attachment is retained; retrying will reuse it.", lastError);
-    }
-
-    private static boolean isPhoneDnsResolutionFailure(Throwable error) {
-        for (Throwable current = error; current != null; current = current.getCause()) {
-            if (current instanceof java.net.UnknownHostException) return true;
-            String message = current.getMessage();
-            if (message == null) continue;
-            String normalized = message.toLowerCase(java.util.Locale.ROOT);
-            if (normalized.contains("eai_nodata")
-                    || normalized.contains("no address associated with hostname")
-                    || normalized.contains("unable to resolve host")
-                    || normalized.contains("name or service not known")
-                    || normalized.contains("unknownhost")) {
-                return true;
-            }
+        if (!"agentdroid-signal".equals(health.optString("service", ""))
+                || !"ready".equals(health.optString("status", ""))
+                || !"ready".equals(health.optString("database", ""))
+                || !"ready".equals(health.optString("schema", ""))
+                || !"configured".equals(health.optString("pairing_secret", ""))) {
+            throw new IllegalStateException("The final GET /api/health did not confirm that the AgentDroid Worker, D1 database, schema and pairing secret are ready.");
         }
-        return false;
-    }
-
-    private static String customDomainPendingStage(Throwable error) {
-        for (Throwable current = error; current != null; current = current.getCause()) {
-            if (current instanceof java.net.UnknownHostException) {
-                return "DNS for the hostname is not visible to this phone yet.";
-            }
-            if (current instanceof javax.net.ssl.SSLHandshakeException) {
-                return "DNS is reachable, but the HTTPS certificate or TLS handshake is not ready.";
-            }
-            String message = current.getMessage();
-            if (message == null) continue;
-            String normalized = message.toLowerCase(java.util.Locale.ROOT);
-            if (normalized.contains("unable to resolve host")
-                    || normalized.contains("no address associated with hostname")
-                    || normalized.contains("name or service not known")
-                    || normalized.contains("unknownhost")) {
-                return "DNS for the hostname is not visible to this phone yet.";
-            }
-            if (normalized.contains("sslhandshake") || normalized.contains("certificate")) {
-                return "DNS is reachable, but the HTTPS certificate or TLS handshake is not ready.";
-            }
+        JSONArray missingTables = health.optJSONArray("missing_tables");
+        if (missingTables == null || missingTables.length() != 0) {
+            throw new IllegalStateException("The final GET /api/health reported missing or unverified database tables. Missing tables: "
+                    + (missingTables == null ? "not reported" : missingTables.toString()));
         }
-        return "The Cloudflare edge is not responding consistently yet.";
-    }
-
-    private static String safeNetworkFailure(Throwable error) {
-        if (error == null) return "No response was received.";
-        Throwable deepest = error;
-        for (Throwable current = error; current != null; current = current.getCause()) {
-            deepest = current;
+        int httpStatus = health.optInt("http_status", 0);
+        if (httpStatus < 200 || httpStatus >= 300) {
+            throw new IllegalStateException("The final GET /api/health returned HTTP " + httpStatus + " instead of a successful response.");
         }
-        String detail = deepest.getMessage();
-        if (detail == null || detail.trim().isEmpty()) detail = deepest.getClass().getSimpleName();
-        detail = detail.replaceAll("[\\r\\n]+", " ").trim();
-        return detail.length() > 180 ? detail.substring(0, 177) + "…" : detail;
-    }
-
-    private static boolean isCustomDomainRoutePending(Throwable error) {
-        for (Throwable current = error; current != null; current = current.getCause()) {
-            if (current instanceof java.net.UnknownHostException
-                    || current instanceof javax.net.ssl.SSLHandshakeException
-                    || current instanceof java.net.SocketTimeoutException) {
-                return true;
-            }
-            String message = current.getMessage();
-            if (message == null) continue;
-            String normalized = message.toLowerCase(java.util.Locale.ROOT);
-            if (normalized.contains("unknownhost") || normalized.contains("unable to resolve host")
-                    || normalized.contains("no address associated with hostname")
-                    || normalized.contains("name or service not known")
-                    || normalized.contains("sslhandshake")
-                    || normalized.contains("connection reset") || normalized.contains("failed to connect")
-                    || normalized.contains("timed out") || normalized.contains("sockettimeout")
-                    || normalized.contains("error 1016") || normalized.contains("error 522")
-                    || normalized.contains("error 525") || normalized.contains("error 526")
-                    || normalized.contains("http 502") || normalized.contains("http 503")
-                    || normalized.contains("http 520") || normalized.contains("http 521")
-                    || normalized.contains("http 522") || normalized.contains("http 523")
-                    || normalized.contains("http 524") || normalized.contains("http 525")
-                    || normalized.contains("http 526")) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static void applyMigrations(Context context, String account, String databaseId,

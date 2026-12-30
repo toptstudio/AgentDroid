@@ -734,7 +734,7 @@ public final class SignalSettingsActivity extends Activity {
                 + "AUTOMATIC SETUP ON THIS PHONE\n"
                 + "1. Enter the custom hostname, Account ID and API Token in Automatic Cloud Hosting.\n"
                 + "2. Optionally tap Verify Cloudflare access. This is read-only; the Host button also verifies access automatically.\n"
-                + "3. Tap Host AgentDroid on Cloudflare and confirm. AgentDroid creates or reuses its D1 database, applies the bundled migrations, generates a random SETUP_CODE, uploads the Worker, reuses an existing attachment to that saved Worker or attaches the hostname if it is new, waits for Cloudflare DNS and HTTPS to become reachable, checks /api/health and pairs this phone. Cloudflare creates the DNS record automatically; a workers.dev route is not configured or modified.\n\n"
+                + "3. Tap Host AgentDroid on Cloudflare and confirm. AgentDroid creates or reuses its D1 database, applies the bundled migrations, generates a random SETUP_CODE, uploads the Worker and attaches the hostname. As the final readiness gate, the app makes one direct HTTPS GET to https://<hostname>/api/health and checks the Worker, D1, schema, missing-table list and pairing secret before pairing this phone. There is no five-minute DNS polling countdown. If this phone cannot resolve the hostname, the deployment remains HOSTED and the SETUP_CODE is retained for retry. Cloudflare creates the DNS record automatically; a workers.dev route is not configured or modified.\n\n"
                 + "The API token is used directly with Cloudflare over HTTPS. After successful verification, the Account ID and token are saved in encrypted on-device storage backed by Android Keystore, not as plain app preferences and never in the Worker. The token field is cleared when hosting starts to reduce on-screen exposure; the encrypted setting remains available when you reopen this screen. The app generates and installs SETUP_CODE itself; you do not need to run openssl or wrangler secret put.\n\n"
                 + "Cloudflare creates the DNS record and HTTPS certificate for your custom hostname. Browser Run - Edit is not required because the Worker uses the BROWSER binding. Keep AgentDroid open until deployment and pairing report success. A separate workers.dev test address can be enabled manually in Cloudflare if you need one.";
 
@@ -1048,6 +1048,15 @@ public final class SignalSettingsActivity extends Activity {
                         }));
 
                 final CloudflareProvisioner.Deployment deployed = deployment;
+                final String healthUrl = deployed.baseUrl + "/api/health";
+                runOnUiThread(() -> {
+                    cloudflareDeployStatus.setText("FINAL HEALTH CHECK · GET " + healthUrl);
+                    cloudflareDeployStatus.setTextColor(colorTextSecondary());
+                });
+                JSONObject health = SignalBridgeClient.checkHealth(deployed.baseUrl);
+                CloudflareProvisioner.requireReadyHealth(health);
+                final int healthHttpStatus = health.optInt("http_status", 200);
+
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                         .putString("signal_bridge_url", deployed.baseUrl)
                         .remove("signal_cloudflare_worker_name")
@@ -1084,7 +1093,8 @@ public final class SignalSettingsActivity extends Activity {
                     setupCode.setText("");
                     accessUrl.setText("Private access URL is hidden. Use Copy private URL only when you need the link.");
                     status.setText("PAIRED · Cloudflare Worker · D1 database · device token encrypted on this phone.");
-                    cloudflareDeployStatus.setText("HOSTED AND CONNECTED · Custom domain: " + deployed.baseUrl
+                    cloudflareDeployStatus.setText("HOSTED AND CONNECTED · Final check: GET " + healthUrl
+                            + " returned HTTP " + healthHttpStatus + " (ready)"
                             + "\nDatabase: " + deployed.databaseName
                             + "\nWorker: " + deployed.workerName);
                     Toast.makeText(this, "AgentDroid is now hosted on your Cloudflare account and this phone is paired.", Toast.LENGTH_LONG).show();
@@ -1106,12 +1116,14 @@ public final class SignalSettingsActivity extends Activity {
                         if (phoneDnsUnavailable) {
                             status.setText("HOSTED · Worker and D1 deployed. This phone's DNS lookup is still pending.");
                             cloudflareDeployStatus.setText("HOSTED · Cloudflare attached " + partial.baseUrl
-                                    + " and deployed the Worker and D1. Android could not resolve the hostname for automatic pairing. "
-                                    + "Do not deploy again. The generated SETUP_CODE remains in the pairing field; retry Pair and activate private URL after this phone can resolve the hostname.");
+                                    + " and deployed the Worker and D1, but this phone could not complete the final GET "
+                                    + partial.baseUrl + "/api/health before pairing. "
+                                    + "Do not deploy again. The generated SETUP_CODE remains in the pairing field; retry the health check and pairing after this phone can resolve the hostname.");
                             cloudflareDeployStatus.setTextColor(colorWarningTitle());
                         } else {
-                            cloudflareDeployStatus.setText("Worker deployed, but automatic pairing failed: " + detail
-                                    + "\nThe generated SETUP_CODE is placed in the pairing field; retry Pair and activate private URL.");
+                            cloudflareDeployStatus.setText("HOSTED · The Worker was deployed, but the final GET "
+                                    + partial.baseUrl + "/api/health or automatic pairing did not complete: " + detail
+                                    + "\nThe generated SETUP_CODE is placed in the pairing field; retry the health check and pairing when the endpoint is reachable.");
                             cloudflareDeployStatus.setTextColor(colorError());
                         }
                     } else {

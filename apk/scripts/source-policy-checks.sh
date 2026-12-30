@@ -55,9 +55,15 @@ if grep -Fq '"/accounts/" + account + "/workers/subdomain"' "$CLOUDFLARE_PROVISI
     echo 'Automatic hosting must not create or modify a workers.dev subdomain.' >&2
     exit 1
 fi
-if ! grep -q 'awaitCustomDomainHealth(baseUrl, listener)' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq 'isPhoneDnsResolutionFailure(healthError)' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq 'Android cannot resolve the hostname yet' "$CLOUDFLARE_PROVISIONER" \
+if grep -Fq 'awaitCustomDomainHealth' "$CLOUDFLARE_PROVISIONER" \
+        || grep -Fq '300L' "$CLOUDFLARE_PROVISIONER"; then
+    echo 'Automatic hosting must not use a five-minute DNS polling countdown.' >&2
+    exit 1
+fi
+if ! grep -Fq 'deployed.baseUrl + "/api/health"' "$SIGNAL_SETTINGS" \
+        || ! grep -Fq 'SignalBridgeClient.checkHealth(deployed.baseUrl)' "$SIGNAL_SETTINGS" \
+        || ! grep -Fq 'CloudflareProvisioner.requireReadyHealth(health)' "$SIGNAL_SETTINGS" \
+        || ! grep -Fq 'public static void requireReadyHealth(JSONObject health)' "$CLOUDFLARE_PROVISIONER" \
         || ! grep -Fq 'HOSTED · Cloudflare attached' "$SIGNAL_SETTINGS" \
         || ! grep -Fq 'Do not deploy again.' "$SIGNAL_SETTINGS" \
         || ! grep -Fq 'detachExistingHostnameBinding(account, hostname, token, listener)' "$CLOUDFLARE_PROVISIONER" \
@@ -65,11 +71,9 @@ if ! grep -q 'awaitCustomDomainHealth(baseUrl, listener)' "$CLOUDFLARE_PROVISION
         || ! grep -Fq 'deleteAgentDroidWorkerScript(account, name, token)' "$CLOUDFLARE_PROVISIONER" \
         || ! grep -Fq 'workerName.matches("agentdroid-[a-f0-9]{12}")' "$CLOUDFLARE_PROVISIONER" \
         || ! grep -Fq 'findExactWorkerDomain(account, hostname, token)' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq 'current instanceof java.net.UnknownHostException' "$CLOUDFLARE_PROVISIONER" \
         || ! grep -Fq 'safeApiOperation(method, path)' "$CLOUDFLARE_PROVISIONER" \
-        || ! grep -Fq 'Continue only if you authorize this hostname transfer.' "$SIGNAL_SETTINGS" \
-        || ! grep -q '300L' "$CLOUDFLARE_PROVISIONER"; then
-    echo 'Custom-domain recovery must support an explicitly confirmed hostname transfer while preserving the old Worker script and D1 data.' >&2
+        || ! grep -Fq 'Continue only if you authorize this hostname transfer.' "$SIGNAL_SETTINGS"; then
+    echo 'Automatic hosting must perform one final /api/health check, retain the hosted deployment on phone-side connectivity failure, and preserve explicit hostname-transfer safeguards.' >&2
     exit 1
 fi
 if grep -Fq '"type", "browser_rendering"' "$CLOUDFLARE_PROVISIONER" \

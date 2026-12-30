@@ -50,12 +50,9 @@ public final class SignalBridgeClient {
         try (Response response = newCall(request).execute()) {
             rememberProtocol(response);
             String content = readBody(response);
-            JSONObject result = content.isEmpty() ? new JSONObject() : new JSONObject(content);
-            if (result.has("database") && result.has("pairing_secret")) {
-                result.put("http_status", response.code());
-                return result;
-            }
             if (!response.isSuccessful()) throw serverError(response.code(), content);
+            JSONObject result = content.isEmpty() ? new JSONObject() : new JSONObject(content);
+            result.put("http_status", response.code());
             return result;
         }
     }

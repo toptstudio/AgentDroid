@@ -104,6 +104,8 @@ The challenge proves that the requester who opened the URL received the matching
 - GET / — redirects to /api/health so opening the custom-domain URL displays the public service status.
 - GET /api/health — public deployment check. Returns Worker, D1, required-table migration and pairing-secret readiness; it does not expose credentials or device data. Use AgentDroid > Signal > Test Worker connection.
 
+The Android automatic-host flow uses one final direct HTTPS GET to `https://<custom-hostname>/api/health` after provisioning and before pairing. It validates the Worker, D1 database, schema, missing-table list and pairing-secret readiness; it does not wait in a five-minute DNS polling loop. If the phone cannot resolve the hostname, the Cloudflare deployment remains attached and the app retains the pairing secret for a later retry.
+
 The root project file [AGENTDROID_CONTROL.md](../../AGENTDROID_CONTROL.md) is the authoritative operator contract. It contains the exact URL grammar and instructions for ChatGPT.
 
 Before approval:
