@@ -61,10 +61,22 @@ public final class PageInspector {
             return;
         }
         try {
-            webView.evaluateJavascript(CRAWL_SCRIPT, new ValueCallback<String>() {
+            String startScript = CRAWL_SCRIPT
+                    + ";JSON.stringify({stateCreated:!!window.__agentdroidCrawlState})";
+            webView.evaluateJavascript(startScript, new ValueCallback<String>() {
                 @Override public void onReceiveValue(String value) {
                     if (value == null || "null".equals(value.trim())) {
-                        callback.onError("The WebView did not start the site crawl. Wait for the page to finish loading, confirm JavaScript is enabled, and retry.");
+                        callback.onError("The WebView did not execute the crawl-start script. Confirm JavaScript is enabled for this HTTPS site, wait for navigation to finish, then retry.");
+                        return;
+                    }
+                    try {
+                        JSONObject start = parseJsonResult(value);
+                        if (!start.optBoolean("stateCreated")) {
+                            callback.onError("The WebView ran the crawl-start check but did not create crawler state. Reload the page and retry.");
+                            return;
+                        }
+                    } catch (Exception error) {
+                        callback.onError("Could not confirm crawl startup: " + error.getMessage());
                         return;
                     }
                     new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
