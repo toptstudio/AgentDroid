@@ -1,6 +1,7 @@
 package studio.topt.agentdroid;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -44,6 +45,8 @@ public final class SignalSettingsActivity extends Activity {
     private TextView status;
     private TextView accessUrl;
     private Button pairButton;
+    private Button testWorkerButton;
+    private TextView workerStatus;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -93,9 +96,35 @@ public final class SignalSettingsActivity extends Activity {
         LinearLayout serverCard = card(root);
         serverCard.addView(sectionHeading("WORKER CONNECTION"));
         serverCard.addView(label("Cloudflare Worker HTTPS URL"));
-        baseUrl = field("https://your-worker.workers.dev",
+        baseUrl = field("https://agentdroid-signal.your-account.workers.dev",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         serverCard.addView(baseUrl, matchWrap());
+
+        TextView serverNote = text("Deploy the Worker in your Cloudflare account first. The address shown after deployment goes here; installing the APK does not create the cloud server.");
+        serverNote.setTextColor(secondary);
+        serverNote.setTextSize(12);
+        serverCard.addView(serverNote);
+
+        testWorkerButton = button("Test Worker connection");
+        testWorkerButton.setTextSize(13);
+        LinearLayout.LayoutParams testParams = matchWrap();
+        testParams.topMargin = dp(9);
+        serverCard.addView(testWorkerButton, testParams);
+        testWorkerButton.setOnClickListener(v -> testWorkerConnection());
+
+        workerStatus = text("Not checked yet. Test the Worker URL to verify Cloudflare and D1 before pairing.");
+        workerStatus.setTextColor(secondary);
+        workerStatus.setTextSize(12);
+        serverCard.addView(workerStatus);
+
+        Button setupGuide = button("How to connect Cloudflare");
+        setupGuide.setTextSize(13);
+        setupGuide.setTextColor(accent);
+        setupGuide.setBackground(roundRect(0xffe7f4f2, 12, 0xffc6e4df));
+        LinearLayout.LayoutParams guideParams = matchWrap();
+        guideParams.topMargin = dp(6);
+        serverCard.addView(setupGuide, guideParams);
+        setupGuide.setOnClickListener(v -> showCloudflareSetupGuide());
 
         LinearLayout codeCard = card(root);
         codeCard.addView(sectionHeading("PRIVATE ACCESS CODE"));
@@ -274,6 +303,7 @@ public final class SignalSettingsActivity extends Activity {
                 String base = SignalBridgeClient.normalizeBaseUrl(baseUrl.getText().toString());
                 if (base != null) accessUrl.setText(base + "/secret=" + saved + "/");
                 status.setText("A 12-digit control code is stored encrypted on this phone.");
+                if (workerStatus != null) workerStatus.setText("Saved Worker URL found. Test the connection to check its deployment and D1 database.");
             }
         } catch (Exception e) {
             status.setText("Could not read encrypted bridge credentials: " + e.getMessage());
@@ -296,6 +326,10 @@ public final class SignalSettingsActivity extends Activity {
                         return;
                     }
                     status.setText("Server address changed. Pair this device with the new Worker URL.");
+                if (workerStatus != null) {
+                    workerStatus.setText("Address changed. Test this Worker before pairing.");
+                    workerStatus.setTextColor(0xff617188);
+                }
                 }
                 prefs.edit().putString("signal_bridge_url", base).apply();
                 refreshPrivateUrlPreview(base);
@@ -382,6 +416,7 @@ public final class SignalSettingsActivity extends Activity {
         Arrays.fill(bytes, (byte) 0);
 
         pairButton.setEnabled(false);
+        if (testWorkerButton != null) testWorkerButton.setEnabled(false);
         status.setText("Pairing securely with the HTTPS Worker…");
         final String deviceToken = token.toString();
         executor.execute(() -> {
@@ -396,6 +431,8 @@ public final class SignalSettingsActivity extends Activity {
                         .putString("signal_bridge_url", base).apply();
                 runOnUiThread(() -> {
                     pairButton.setEnabled(true);
+                    if (testWorkerButton != null) testWorkerButton.setEnabled(true);
+                    setupCode.setText("");
                     accessUrl.setText(base + "/secret=" + code + "/");
                     status.setText("PAIRED · 12-digit URL code · " + SignalBridgeClient.getLastProtocolLabel()
                             + " transport · device token encrypted on this phone. All previous sessions have been invalidated.");
@@ -404,10 +441,100 @@ public final class SignalSettingsActivity extends Activity {
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     pairButton.setEnabled(true);
+                    if (testWorkerButton != null) testWorkerButton.setEnabled(true);
                     status.setText("Pairing failed: " + e.getMessage());
                 });
             }
         });
+    }
+
+    private void testWorkerConnection() {
+        String base = SignalBridgeClient.normalizeBaseUrl(baseUrl.getText().toString());
+        if (base == null) {
+            baseUrl.setError("Enter the HTTPS URL Cloudflare gave you after deployment.");
+            return;
+        }
+        testWorkerButton.setEnabled(false);
+        workerStatus.setText("Checking the Worker and its D1 database…");
+        workerStatus.setTextColor(0xff617188);
+        executor.execute(() -> {
+            try {
+                JSONObject response = SignalBridgeClient.checkHealth(base);
+                String database = response.optString("database", "unknown");
+                String secret = response.optString("pairing_secret", "unknown");
+                String message;
+                int color;
+                if ("ready".equals(response.optString("status"))
+                        && "ready".equals(database) && "configured".equals(secret)) {
+                    message = "CONNECTED · Worker online · D1 ready · pairing secret configured.";
+                    color = 0xff18734a;
+                } else if ("ready".equals(response.optString("status"))
+                        && "ready".equals(database) && "missing".equals(secret)) {
+                    message = "Worker and D1 are online, but SETUP_CODE is missing. Run: npx wrangler secret put SETUP_CODE";
+                    color = 0xff9a6415;
+                } else {
+                    message = "Worker responded, but setup is incomplete. Check the D1 binding, migrations and SETUP_CODE.";
+                    color = 0xff9a6415;
+                }
+                final String result = message;
+                final int resultColor = color;
+                runOnUiThread(() -> {
+                    testWorkerButton.setEnabled(true);
+                    workerStatus.setText(result);
+                    workerStatus.setTextColor(resultColor);
+                });
+            } catch (Exception error) {
+                final String message = "NOT CONNECTED · " + safeError(error)
+                        + " Check the workers.dev URL, deployment and D1 configuration.";
+                runOnUiThread(() -> {
+                    testWorkerButton.setEnabled(true);
+                    workerStatus.setText(message);
+                    workerStatus.setTextColor(0xffb54742);
+                });
+            }
+        });
+    }
+
+    private String safeError(Exception error) {
+        String message = error.getMessage();
+        if (message == null || message.trim().isEmpty()) return error.getClass().getSimpleName();
+        return message.length() > 180 ? message.substring(0, 177) + "…" : message;
+    }
+
+    private void showCloudflareSetupGuide() {
+        String commands = "cd bridge/cloudflare\n"
+                + "npm install\n"
+                + "npx wrangler login\n"
+                + "npx wrangler d1 create agentdroid-signal\n"
+                + "# Copy the returned database_id into wrangler.jsonc\n"
+                + "# Replace REPLACE_WITH_D1_DATABASE_ID\n"
+                + "npx wrangler d1 migrations apply agentdroid-signal --remote\n"
+                + "openssl rand -hex 32\n"
+                + "npx wrangler secret put SETUP_CODE\n"
+                + "npx wrangler deploy";
+
+        String guide = "Cloudflare is the remote server; AgentDroid is the phone client. Deploy it once from a computer with Node.js.\n\n"
+                + "1. Open the AgentDroid repository and enter bridge/cloudflare.\n"
+                + "2. Install dependencies and sign in to your own Cloudflare account with Wrangler.\n"
+                + "3. Create the agentdroid-signal D1 database. Copy its database_id into wrangler.jsonc, replacing REPLACE_WITH_D1_DATABASE_ID.\n"
+                + "4. Apply the five migrations, then generate a strong secret with openssl rand -hex 32.\n"
+                + "5. Run wrangler secret put SETUP_CODE and paste that generated secret when prompted. Keep it private.\n"
+                + "6. Deploy the Worker. Copy its https://…workers.dev address.\n"
+                + "7. Paste that address here and tap Test Worker connection. Then enter the same SETUP_CODE here and tap Pair.\n\n"
+                + "The BROWSER binding is already declared in the repository for Cloudflare Browser Run. It does not require an API token in this Worker-binding setup. The public Worker root intentionally returns 404; use Test Worker connection instead.";
+
+        new AlertDialog.Builder(this)
+                .setTitle("Connect Cloudflare")
+                .setMessage(guide)
+                .setNeutralButton("Copy commands", (dialog, which) -> {
+                    ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (clipboard != null) {
+                        clipboard.setPrimaryClip(ClipData.newPlainText("AgentDroid Cloudflare setup", commands));
+                        Toast.makeText(this, "Deployment commands copied.", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setPositiveButton("Close", null)
+                .show();
     }
 
     private void copyAccessUrl() {
