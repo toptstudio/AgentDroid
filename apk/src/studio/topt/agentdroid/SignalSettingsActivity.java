@@ -54,6 +54,12 @@ public final class SignalSettingsActivity extends Activity {
     private TextView workerStatus;
     private EditText cloudflareAccountId;
     private EditText cloudflareApiToken;
+    private ImageButton cloudflareAccountUnlockButton;
+    private ImageButton cloudflareTokenUnlockButton;
+    private boolean hasSavedCloudflareAccountId;
+    private boolean hasSavedCloudflareApiToken;
+    private boolean cloudflareAccountIdLocked;
+    private boolean cloudflareApiTokenLocked;
     private Button verifyCloudflareButton;
     private Button deployCloudflareButton;
     private TextView cloudflareDeployStatus;
@@ -114,13 +120,13 @@ public final class SignalSettingsActivity extends Activity {
         hostingCard.addView(label("Cloudflare Account ID"));
         cloudflareAccountId = field("32-character Account ID", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         cloudflareAccountId.setSingleLine(true);
-        hostingCard.addView(cloudflareAccountId, matchWrap());
+        hostingCard.addView(credentialInputRow(cloudflareAccountId, true), matchWrap());
 
         hostingCard.addView(label("Scoped Cloudflare API token"));
         cloudflareApiToken = field("Paste the complete active API token", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         cloudflareApiToken.setSingleLine(true);
         cloudflareApiToken.setSaveEnabled(false);
-        hostingCard.addView(cloudflareApiToken, matchWrap());
+        hostingCard.addView(credentialInputRow(cloudflareApiToken, false), matchWrap());
 
         verifyCloudflareButton = button("Verify Cloudflare access");
         verifyCloudflareButton.setTextSize(13);
@@ -360,8 +366,8 @@ public final class SignalSettingsActivity extends Activity {
         try {
             String savedAccountId = BridgeCredentialStore.readCloudflareAccountId(this);
             String savedApiToken = BridgeCredentialStore.readCloudflareApiToken(this);
-            if (!savedAccountId.isEmpty()) cloudflareAccountId.setText(savedAccountId);
-            if (!savedApiToken.isEmpty()) cloudflareApiToken.setText(savedApiToken);
+            setCloudflareCredentialState(true, !savedAccountId.isEmpty(), !savedAccountId.isEmpty());
+            setCloudflareCredentialState(false, !savedApiToken.isEmpty(), !savedApiToken.isEmpty());
             if (!savedAccountId.isEmpty() && !savedApiToken.isEmpty()) {
                 cloudflareDeployStatus.setText("Saved Cloudflare account and verified API token restored from encrypted on-device settings. Verify access again if the token may have changed, or continue to hosting.");
             }
@@ -379,6 +385,90 @@ public final class SignalSettingsActivity extends Activity {
         } catch (Exception e) {
             status.setText("Could not read encrypted bridge credentials. Re-enter the control code and pair this device again.");
         }
+    }
+
+    private LinearLayout credentialInputRow(EditText input, boolean accountField) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(input, new LinearLayout.LayoutParams(0, dp(52), 1f));
+
+        ImageButton unlock = new ImageButton(this);
+        unlock.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+        unlock.setPadding(dp(12), dp(12), dp(12), dp(12));
+        unlock.setBackground(roundRect(colorAccentSurface(), 11, colorAccentBorder()));
+        unlock.setColorFilter(colorAccent());
+        unlock.setImageResource(R.drawable.ic_lock_open);
+        LinearLayout.LayoutParams unlockParams = new LinearLayout.LayoutParams(dp(52), dp(52));
+        unlockParams.leftMargin = dp(8);
+        row.addView(unlock, unlockParams);
+        if (accountField) {
+            cloudflareAccountUnlockButton = unlock;
+        } else {
+            cloudflareTokenUnlockButton = unlock;
+        }
+        unlock.setOnClickListener(v -> toggleCloudflareCredential(accountField));
+        return row;
+    }
+
+    private void toggleCloudflareCredential(boolean accountField) {
+        boolean hasSaved = accountField
+                ? hasSavedCloudflareAccountId : hasSavedCloudflareApiToken;
+        if (!hasSaved) return;
+        if (accountField) {
+            cloudflareAccountIdLocked = !cloudflareAccountIdLocked;
+            setCloudflareCredentialState(true, true, cloudflareAccountIdLocked);
+            if (!cloudflareAccountIdLocked) cloudflareAccountId.requestFocus();
+        } else {
+            cloudflareApiTokenLocked = !cloudflareApiTokenLocked;
+            setCloudflareCredentialState(false, true, cloudflareApiTokenLocked);
+            if (!cloudflareApiTokenLocked) cloudflareApiToken.requestFocus();
+        }
+    }
+
+    private void setCloudflareCredentialState(boolean accountField, boolean hasSaved,
+                                               boolean locked) {
+        EditText input = accountField ? cloudflareAccountId : cloudflareApiToken;
+        ImageButton unlock = accountField
+                ? cloudflareAccountUnlockButton : cloudflareTokenUnlockButton;
+        if (input == null) return;
+        if (accountField) {
+            hasSavedCloudflareAccountId = hasSaved;
+            cloudflareAccountIdLocked = hasSaved && locked;
+        } else {
+            hasSavedCloudflareApiToken = hasSaved;
+            cloudflareApiTokenLocked = hasSaved && locked;
+        }
+        boolean isLocked = hasSaved && locked;
+        input.setText("");
+        input.setFocusable(!isLocked);
+        input.setFocusableInTouchMode(!isLocked);
+        input.setCursorVisible(!isLocked);
+        input.setLongClickable(!isLocked);
+        input.setHint(isLocked
+                ? (accountField ? "SAVED ACCOUNT ID · tap unlock to replace"
+                        : "SAVED API TOKEN · tap unlock to replace")
+                : (accountField ? "Enter Account ID (blank keeps saved value)"
+                        : "Enter API token (blank keeps saved value)"));
+        input.setAlpha(isLocked ? 0.88f : 1f);
+        if (unlock != null) {
+            unlock.setEnabled(hasSaved);
+            unlock.setImageResource(isLocked
+                    ? R.drawable.ic_lock_closed : R.drawable.ic_lock_open);
+            unlock.setContentDescription(isLocked
+                    ? (accountField ? "Unlock saved Cloudflare Account ID for replacement"
+                            : "Unlock saved Cloudflare API token for replacement")
+                    : (accountField ? "Clear replacement and lock saved Cloudflare Account ID"
+                            : "Clear replacement and lock saved Cloudflare API token"));
+        }
+    }
+
+    private String cloudflareCredentialValue(boolean accountField) throws Exception {
+        EditText input = accountField ? cloudflareAccountId : cloudflareApiToken;
+        String entered = input.getText().toString().trim();
+        if (!entered.isEmpty()) return entered;
+        return accountField ? BridgeCredentialStore.readCloudflareAccountId(this)
+                : BridgeCredentialStore.readCloudflareApiToken(this);
     }
 
     private void installPersistenceListeners() {
@@ -608,13 +698,23 @@ public final class SignalSettingsActivity extends Activity {
     }
 
     private void verifyCloudflareAccess() {
-        String account = cloudflareAccountId.getText().toString().trim();
-        String token = cloudflareApiToken.getText().toString().trim();
+        final String account;
+        final String token;
+        try {
+            account = cloudflareCredentialValue(true);
+            token = cloudflareCredentialValue(false);
+        } catch (Exception error) {
+            cloudflareDeployStatus.setText("Could not read saved Cloudflare credentials. Unlock the fields and enter them again.");
+            cloudflareDeployStatus.setTextColor(colorError());
+            return;
+        }
         if (!account.matches("(?i)[a-f0-9]{32}")) {
+            if (hasSavedCloudflareAccountId) toggleCloudflareCredential(true);
             cloudflareAccountId.setError("Enter the 32-character Cloudflare Account ID.");
             return;
         }
         if (token.length() < 20) {
+            if (hasSavedCloudflareApiToken) toggleCloudflareCredential(false);
             cloudflareApiToken.setError("Paste a complete Cloudflare API token.");
             return;
         }
@@ -639,7 +739,9 @@ public final class SignalSettingsActivity extends Activity {
                     return;
                 }
                 runOnUiThread(() -> {
-                    cloudflareDeployStatus.setText("ACCESS VERIFIED AND SAVED · The token is active and the selected account, D1 and Workers checks passed. The Account ID and API token are now encrypted on this phone.");
+                    setCloudflareCredentialState(true, true, true);
+                    setCloudflareCredentialState(false, true, true);
+                    cloudflareDeployStatus.setText("ACCESS VERIFIED AND SAVED · The token is active and the selected account, D1 and Workers checks passed. Both credentials remain encrypted on this phone and are hidden from the fields.");
                     cloudflareDeployStatus.setTextColor(colorAccent());
                 });
             } catch (Exception error) {
@@ -659,13 +761,23 @@ public final class SignalSettingsActivity extends Activity {
     }
 
     private void confirmCloudflareDeployment() {
-        String account = cloudflareAccountId.getText().toString().trim();
-        String token = cloudflareApiToken.getText().toString().trim();
+        final String account;
+        final String token;
+        try {
+            account = cloudflareCredentialValue(true);
+            token = cloudflareCredentialValue(false);
+        } catch (Exception error) {
+            cloudflareDeployStatus.setText("Could not read saved Cloudflare credentials. Unlock the fields and enter them again.");
+            cloudflareDeployStatus.setTextColor(colorError());
+            return;
+        }
         if (!account.matches("(?i)[a-f0-9]{32}")) {
+            if (hasSavedCloudflareAccountId) toggleCloudflareCredential(true);
             cloudflareAccountId.setError("Enter the 32-character Cloudflare Account ID.");
             return;
         }
         if (token.length() < 20) {
+            if (hasSavedCloudflareApiToken) toggleCloudflareCredential(false);
             cloudflareApiToken.setError("Paste a scoped Cloudflare API token.");
             return;
         }
@@ -702,6 +814,16 @@ public final class SignalSettingsActivity extends Activity {
     }
 
     private void deployToCloudflare(String account, String token) {
+        try {
+            BridgeCredentialStore.saveCloudflareCredentials(this, account, token);
+            setCloudflareCredentialState(true, true, true);
+            setCloudflareCredentialState(false, true, true);
+        } catch (Exception storageError) {
+            cloudflareDeployStatus.setText("Could not securely save Cloudflare credentials on this phone: "
+                    + safeError(storageError));
+            cloudflareDeployStatus.setTextColor(colorError());
+            return;
+        }
         String code = controlCode.getText().toString().trim();
         if (!isControlCode(code)) {
             code = createControlCode();
@@ -732,7 +854,10 @@ public final class SignalSettingsActivity extends Activity {
             cloudflareDeployStatus.setTextColor(colorError());
             return;
         }
+        cloudflareAccountId.setText("");
         cloudflareApiToken.setText("");
+        setCloudflareCredentialState(true, true, true);
+        setCloudflareCredentialState(false, true, true);
         deployCloudflareButton.setEnabled(false);
         if (testWorkerButton != null) testWorkerButton.setEnabled(false);
         if (verifyCloudflareButton != null) verifyCloudflareButton.setEnabled(false);
