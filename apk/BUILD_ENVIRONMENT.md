@@ -31,7 +31,7 @@ When the configured endpoint host is `api.openai.com`, AgentDroid uses `/v1/resp
 
 ## Production code and asset optimization
 
-Java source files are stored as compact single-line source without inline comments and are compiled with the Android SDK/JDK. R8 then performs release-mode shrinking, optimization, obfuscation and DEX conversion. The R8 rules preserve only the manifest component names, constructors and Android framework lifecycle callbacks; ordinary screen implementation methods remain eligible for optimization and obfuscation. The build verifies that all manifest entry-point class names remain stable.
+Java source files are stored as compact single-line source without inline comments and are compiled with the Android SDK/JDK. The source-policy test normalizes Java token whitespace before checking required security and hosting behaviors, so those checks do not depend on source formatting. R8 then performs release-mode shrinking, optimization, obfuscation and DEX conversion. The R8 rules preserve only the manifest component names, constructors and Android framework lifecycle callbacks; ordinary screen implementation methods remain eligible for optimization and obfuscation. The build verifies that all manifest entry-point class names remain stable.
 
 The PageInspector.java source contains the app's two embedded browser scripts. Before Java compilation, apk/scripts/minify-page-inspector.js uses the pinned esbuild 0.28.2 dependency to minify those JavaScript payloads into a generated copy under apk/.build/. The committed Java source remains compact; this build step generates a separate compilation copy and does not rewrite the checked-in source. Both scripts are syntax-checked before the generated Java copy is compiled.
 
