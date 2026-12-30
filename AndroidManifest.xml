@@ -21,12 +21,14 @@
         <activity
             android:name="studio.topt.agentdroid.SignalAccessActivity"
             android:exported="false"
-            android:label="Connection history" />
+            android:label="Connection history"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name="studio.topt.agentdroid.SignalSettingsActivity"
             android:exported="false"
-            android:label="HTTPS Signal Bridge" />
+            android:label="HTTPS Signal Bridge"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name="studio.topt.agentdroid.MainActivity"
