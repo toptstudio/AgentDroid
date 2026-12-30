@@ -876,6 +876,23 @@ public final class MainActivity extends Activity {
     }
 
     private boolean startAgentStatusService(String description) {
+        if (!AgentStatusService.canShowNotification(this)) {
+            appendOutput("Agent not started because AgentDroid notifications are disabled. Enable AgentDroid notifications and its agent-activity channel, then press Run again.");
+            setStatus("AGENT NOT STARTED · NOTIFICATION DISABLED");
+            new AlertDialog.Builder(this)
+                    .setTitle("Agent notifications are disabled")
+                    .setMessage("AgentDroid will not run a page task without a visible status notification. Enable app notifications and the AgentDroid agent activity channel, then start the task again.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Notification settings", (dialog, which) -> {
+                        try {
+                            Intent settings = new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                            settings.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName());
+                            startActivity(settings);
+                        } catch (RuntimeException ignored) { }
+                    })
+                    .show();
+            return false;
+        }
         Intent serviceIntent = new Intent(this, AgentStatusService.class)
                 .setAction(AgentStatusService.ACTION_START)
                 .putExtra(AgentStatusService.EXTRA_DESCRIPTION, description);
