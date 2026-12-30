@@ -53,6 +53,7 @@ public final class SignalSettingsActivity extends Activity {
     private TextView workerStatus;
     private EditText cloudflareAccountId;
     private EditText cloudflareApiToken;
+    private Button verifyCloudflareButton;
     private Button deployCloudflareButton;
     private TextView cloudflareDeployStatus;
 
@@ -113,9 +114,19 @@ public final class SignalSettingsActivity extends Activity {
         hostingCard.addView(cloudflareAccountId, matchWrap());
 
         hostingCard.addView(label("Scoped Cloudflare API token"));
-        cloudflareApiToken = field("Paste token with the required permissions", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        cloudflareApiToken = field("Paste the complete active API token", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         cloudflareApiToken.setSingleLine(true);
+        cloudflareApiToken.setSaveEnabled(false);
         hostingCard.addView(cloudflareApiToken, matchWrap());
+
+        verifyCloudflareButton = button("Verify Cloudflare access");
+        verifyCloudflareButton.setTextSize(13);
+        verifyCloudflareButton.setTextColor(accent);
+        verifyCloudflareButton.setBackground(roundRect(0xffe7f4f2, 12, 0xffc6e4df));
+        LinearLayout.LayoutParams verifyParams = matchWrap();
+        verifyParams.topMargin = dp(8);
+        hostingCard.addView(verifyCloudflareButton, verifyParams);
+        verifyCloudflareButton.setOnClickListener(v -> verifyCloudflareAccess());
 
         deployCloudflareButton = button("Host AgentDroid on Cloudflare");
         deployCloudflareButton.setTextSize(14);
@@ -133,7 +144,7 @@ public final class SignalSettingsActivity extends Activity {
         hostingCard.addView(cloudflareHelp, helpParams);
         cloudflareHelp.setOnClickListener(v -> showCloudflareTokenGuide());
 
-        cloudflareDeployStatus = text("Not hosted yet. Your API token is used only for this deployment and is not saved by the app.");
+        cloudflareDeployStatus = text("Not hosted yet. Verify your token first; it is kept only in memory and is never saved by AgentDroid.");
         cloudflareDeployStatus.setTextColor(secondary);
         cloudflareDeployStatus.setTextSize(12);
         hostingCard.addView(cloudflareDeployStatus);
@@ -590,6 +601,47 @@ public final class SignalSettingsActivity extends Activity {
                 .show();
     }
 
+    private void verifyCloudflareAccess() {
+        String account = cloudflareAccountId.getText().toString().trim();
+        String token = cloudflareApiToken.getText().toString().trim();
+        if (!account.matches("(?i)[a-f0-9]{32}")) {
+            cloudflareAccountId.setError("Enter the 32-character Cloudflare Account ID.");
+            return;
+        }
+        if (token.length() < 20) {
+            cloudflareApiToken.setError("Paste a complete Cloudflare API token.");
+            return;
+        }
+
+        verifyCloudflareButton.setEnabled(false);
+        deployCloudflareButton.setEnabled(false);
+        cloudflareDeployStatus.setText("Running read-only Cloudflare token and account checks…");
+        cloudflareDeployStatus.setTextColor(0xff617188);
+
+        executor.execute(() -> {
+            try {
+                CloudflareProvisioner.verifyAccess(account, token, message ->
+                        runOnUiThread(() -> cloudflareDeployStatus.setText(message)));
+                runOnUiThread(() -> {
+                    cloudflareDeployStatus.setText("ACCESS VERIFIED · The token is active and the selected account, D1 and Workers access checks passed. No Cloudflare resources were created or changed. You can now host AgentDroid.");
+                    cloudflareDeployStatus.setTextColor(0xff087f78);
+                });
+            } catch (Exception error) {
+                String detail = safeError(error);
+                runOnUiThread(() -> {
+                    cloudflareDeployStatus.setText("ACCESS CHECK FAILED · " + detail
+                            + "\nNo Cloudflare resources were created or changed.");
+                    cloudflareDeployStatus.setTextColor(0xffb54742);
+                });
+            } finally {
+                runOnUiThread(() -> {
+                    verifyCloudflareButton.setEnabled(true);
+                    deployCloudflareButton.setEnabled(true);
+                });
+            }
+        });
+    }
+
     private void confirmCloudflareDeployment() {
         String account = cloudflareAccountId.getText().toString().trim();
         String token = cloudflareApiToken.getText().toString().trim();
@@ -611,12 +663,12 @@ public final class SignalSettingsActivity extends Activity {
     }
 
     private void showCloudflareTokenGuide() {
-        String guide = "In your Cloudflare dashboard, create an API token scoped to the account you want to host AgentDroid in. Grant only these permissions:\n\n"
+        String guide = "Create a scoped Cloudflare API Token (not a Global API Key) for the account that will host AgentDroid. Select that account under Account Resources and grant only these permissions:\n\n"
                 + "• D1: Write\n"
-                + "• Workers Scripts: Write\n"
-                + "• Browser Run: Edit\n\n"
-                + "Copy the Account ID from the Cloudflare account overview. Paste both values into this screen. AgentDroid sends the token directly to api.cloudflare.com over HTTPS, keeps it only in memory during deployment and clears the input afterwards. It does not upload the token to the AgentDroid Worker or save it in app preferences.\n\n"
-                + "The deployed Worker and database are created in your own Cloudflare account. Keep your API token private and revoke it in Cloudflare after deployment if you do not want AgentDroid to retain any access (the app does not retain it).";
+                + "• Workers Scripts: Write\n\n"
+                + "Browser Run - Edit is not required for deployment. AgentDroid uploads a Worker with the BROWSER binding, and that Worker uses the binding at runtime instead of calling the Browser Run REST API directly.\n\n"
+                + "Copy the 32-character Account ID from the Cloudflare account overview. Paste the Account ID and the complete token here, then tap Verify Cloudflare access. This performs read-only checks of token status, account access, D1 and Workers permissions before any resources are created.\n\n"
+                + "The token is sent directly to api.cloudflare.com over HTTPS, held only in memory and never uploaded to your Worker or saved in app preferences. Keep it private; revoke it in Cloudflare after deployment if you do not want AgentDroid to retain any access.";
 
         new AlertDialog.Builder(this)
                 .setTitle("Cloudflare API access")
@@ -668,6 +720,7 @@ public final class SignalSettingsActivity extends Activity {
         cloudflareApiToken.setText("");
         deployCloudflareButton.setEnabled(false);
         if (testWorkerButton != null) testWorkerButton.setEnabled(false);
+        if (verifyCloudflareButton != null) verifyCloudflareButton.setEnabled(false);
         if (pairButton != null) pairButton.setEnabled(false);
         cloudflareDeployStatus.setText("Starting secure Cloudflare deployment…");
         cloudflareDeployStatus.setTextColor(0xff617188);
@@ -744,6 +797,7 @@ public final class SignalSettingsActivity extends Activity {
                 runOnUiThread(() -> {
                     deployCloudflareButton.setEnabled(true);
                     if (testWorkerButton != null) testWorkerButton.setEnabled(true);
+                    if (verifyCloudflareButton != null) verifyCloudflareButton.setEnabled(true);
                     if (pairButton != null) pairButton.setEnabled(true);
                 });
             }

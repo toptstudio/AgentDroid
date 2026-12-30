@@ -30,6 +30,23 @@ fi
 bash "$ROOT/scripts/check-version-consistency.sh"
 
 SIGNAL_SETTINGS="$ROOT/src/studio/topt/agentdroid/SignalSettingsActivity.java"
+CLOUDFLARE_PROVISIONER="$ROOT/src/studio/topt/agentdroid/bridge/CloudflareProvisioner.java"
+if ! grep -q '"/user/tokens/verify"' "$CLOUDFLARE_PROVISIONER"; then
+    echo 'Cloudflare deployment must verify the API token before provisioning resources.' >&2
+    exit 1
+fi
+if ! grep -q 'verifyAccess(account, token, listener)' "$CLOUDFLARE_PROVISIONER"; then
+    echo 'Cloudflare deployment must run read-only account and permission checks before provisioning.' >&2
+    exit 1
+fi
+if grep -q 'Browser Run: Edit' "$SIGNAL_SETTINGS"; then
+    echo 'Browser Run REST API permission must not be required for the Worker binding deployment flow.' >&2
+    exit 1
+fi
+if ! grep -q 'verifyCloudflareAccess()' "$SIGNAL_SETTINGS"; then
+    echo 'Signal settings must expose the read-only Cloudflare access check.' >&2
+    exit 1
+fi
 if grep -nE 'accessUrl[.]setText[(].*(/secret=|saved|controlCode|privateUrl|[+][[:space:]]*code)' "$SIGNAL_SETTINGS"; then
     echo 'A private Signal URL must be redacted in UI text; construct the real URL only for explicit copy actions.' >&2
     exit 1

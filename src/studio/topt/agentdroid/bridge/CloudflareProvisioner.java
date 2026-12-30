@@ -72,18 +72,49 @@ public final class CloudflareProvisioner {
         return "agentdroid-" + randomHex(6);
     }
 
+    public static void verifyAccess(String accountId, String apiToken,
+                                    ProgressListener listener) throws Exception {
+        String account = normalizeAccountId(accountId);
+        String token = normalizeApiToken(apiToken);
+
+        progress(listener, "Verifying your Cloudflare API token…");
+        JSONObject verification = apiJson("GET", "/user/tokens/verify", token, null);
+        JSONObject tokenInfo = verification.optJSONObject("result");
+        String tokenStatus = tokenInfo == null ? "" : tokenInfo.optString("status", "");
+        if (!"active".equalsIgnoreCase(tokenStatus)) {
+            String status = tokenStatus.isEmpty() ? "unknown" : tokenStatus;
+            throw new IllegalStateException("Cloudflare reports this API token as " + status
+                    + ". Enable it or create a new active API token, then try again.");
+        }
+
+        progress(listener, "Checking the selected Cloudflare account…");
+        JSONObject accountResponse = apiJson("GET", "/accounts/" + account, token, null);
+        JSONObject accountInfo = accountResponse.optJSONObject("result");
+        if (accountInfo == null || !account.equalsIgnoreCase(accountInfo.optString("id", ""))) {
+            throw new IllegalStateException("Cloudflare did not confirm access to the account ID you entered. Check the ID and the token's account scope.");
+        }
+
+        progress(listener, "Checking D1 access…");
+        apiJson("GET", "/accounts/" + account + "/d1/database?per_page=1&page=1", token, null);
+
+        progress(listener, "Checking Workers access…");
+        try {
+            apiJson("GET", "/accounts/" + account + "/workers/subdomain", token, null);
+        } catch (CloudflareApiException error) {
+            if (error.status != 404) throw error;
+        }
+    }
+
     public static Deployment deploy(Context context, String accountId, String apiToken,
                                     String workerName, ProgressListener listener) throws Exception {
         String account = normalizeAccountId(accountId);
-        String token = apiToken == null ? "" : apiToken.trim();
-        if (token.length() < 20 || token.length() > 512) {
-            throw new IllegalArgumentException("Enter a valid Cloudflare API token.");
-        }
+        String token = normalizeApiToken(apiToken);
+        verifyAccess(account, token, listener);
         String name = normalizeWorkerName(workerName);
         String databaseName = name + "-db";
         String setupCode = randomHex(32);
 
-        progress(listener, "Checking Cloudflare account access…");
+        progress(listener, "Checking for the AgentDroid D1 database…");
         JSONObject databases = apiJson("GET",
                 "/accounts/" + account + "/d1/database?per_page=100&page=1", token, null);
         String databaseId = findDatabase(databases.optJSONArray("result"), databaseName);
@@ -208,7 +239,8 @@ public final class CloudflareProvisioner {
             String subdomain = response.optJSONObject("result") == null ? "" :
                     response.optJSONObject("result").optString("subdomain", "");
             if (isValidSubdomain(subdomain)) return subdomain;
-        } catch (Exception ignored) {
+        } catch (CloudflareApiException error) {
+            if (error.status != 404) throw error;
         }
 
         String candidate = "agentdroid-" + randomHex(5);
@@ -293,16 +325,46 @@ public final class CloudflareProvisioner {
         }
     }
 
-    private static Exception cloudflareError(int status, JSONObject payload) {
+    private static CloudflareApiException cloudflareError(int status, JSONObject payload) {
         JSONArray errors = payload.optJSONArray("errors");
-        String message = "";
+        int errorCode = -1;
+        String cloudflareMessage = "";
         if (errors != null && errors.length() > 0) {
             JSONObject first = errors.optJSONObject(0);
-            if (first != null) message = first.optString("message", "");
+            if (first != null) {
+                errorCode = first.optInt("code", -1);
+                cloudflareMessage = first.optString("message", "");
+            }
         }
-        if (message.isEmpty()) message = "Request was rejected.";
-        if (message.length() > 260) message = message.substring(0, 257) + "…";
-        return new IllegalStateException("Cloudflare API HTTP " + status + ": " + message);
+
+        String message;
+        if (status == 401) {
+            message = "Cloudflare rejected the API token (HTTP 401). Use an active API Token, not a Global API Key. Paste the full token and check that it has not expired or been restricted to a different client IP.";
+        } else if (status == 403) {
+            message = "Cloudflare authenticated the token but denied this operation (HTTP 403). Check that the token is scoped to this exact account and includes D1: Write and Workers Scripts: Write. Your Cloudflare user must also have access to the account.";
+        } else if (status == 404) {
+            message = "Cloudflare could not find the requested account or resource (HTTP 404). Check the Account ID and confirm the resource exists.";
+        } else {
+            message = "Cloudflare API request failed (HTTP " + status + ").";
+        }
+        if (errorCode >= 0) message += " Error code: " + errorCode + ".";
+        if (!cloudflareMessage.isEmpty() && !cloudflareMessage.equalsIgnoreCase("request was rejected.")) {
+            String detail = cloudflareMessage.length() > 180
+                    ? cloudflareMessage.substring(0, 177) + "…" : cloudflareMessage;
+            message += " Cloudflare detail: " + detail;
+        }
+        return new CloudflareApiException(status, errorCode, message);
+    }
+
+    private static final class CloudflareApiException extends Exception {
+        final int status;
+        final int errorCode;
+
+        CloudflareApiException(int status, int errorCode, String message) {
+            super(message);
+            this.status = status;
+            this.errorCode = errorCode;
+        }
     }
 
     private static String findDatabase(JSONArray databases, String expectedName) {
@@ -315,6 +377,19 @@ public final class CloudflareProvisioner {
             }
         }
         return null;
+    }
+
+    private static String normalizeApiToken(String value) {
+        String token = value == null ? "" : value.trim();
+        if (token.length() < 20 || token.length() > 512) {
+            throw new IllegalArgumentException("Enter a valid Cloudflare API token.");
+        }
+        for (int i = 0; i < token.length(); i++) {
+            if (Character.isWhitespace(token.charAt(i))) {
+                throw new IllegalArgumentException("The Cloudflare API token contains spaces or line breaks. Paste the complete token as one continuous value.");
+            }
+        }
+        return token;
     }
 
     private static String normalizeAccountId(String value) {

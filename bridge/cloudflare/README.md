@@ -6,6 +6,8 @@ The HTTPS signal server for AgentDroid. It runs on Cloudflare Workers + D1; the 
 
 Prerequisites: Cloudflare account, Node.js/npm and Wrangler.
 
+For AgentDroid's in-app automatic deployment, create a scoped Cloudflare API Token for the target account with **D1 Write** and **Workers Scripts Write**. The Android setup screen first verifies the token using Cloudflare's token verification endpoint and performs read-only account, D1 and Workers access checks before creating or updating resources. **Browser Run - Edit is not required for deployment** because the Worker uses the Cloudflare Browser Run binding rather than the Browser Run REST API. Keep the token private; AgentDroid only holds it in memory during the deployment.
+
 1. Run npm install in this directory.
 2. Authenticate with npx wrangler login.
 3. Create D1: npx wrangler d1 create agentdroid-signal.
