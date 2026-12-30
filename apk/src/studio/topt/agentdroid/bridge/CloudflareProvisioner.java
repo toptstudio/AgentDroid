@@ -353,11 +353,11 @@ public final class CloudflareProvisioner {
         progress(listener, "Uploading the AgentDroid Signal Worker…");
         uploadWorker(context, account, name, databaseId, setupCode, token);
 
-        progress(listener, "Attaching " + hostname + " as the Worker custom domain…");
+        progress(listener, "Creating or reusing the " + hostname + " Worker custom domain…");
         attachWorkerDomain(account, name, hostname, token);
 
         String baseUrl = "https://" + hostname;
-        progress(listener, "Checking the custom-domain HTTPS endpoint and D1…");
+        progress(listener, "Waiting for Cloudflare DNS, the HTTPS certificate and D1 health…");
         JSONObject health = awaitCustomDomainHealth(baseUrl, listener);
         if (!"ready".equals(health.optString("database"))
                 || !"ready".equals(health.optString("schema"))
@@ -375,11 +375,40 @@ public final class CloudflareProvisioner {
         if (zone == null) {
             throw new IllegalStateException("The custom hostname is not covered by an active Cloudflare zone in this account.");
         }
+        String zoneId = zone.optString("id", "");
+        String zoneName = zone.optString("name", "");
+        String domainsPath = "/accounts/" + account + "/workers/domains?hostname="
+                + hostname + "&per_page=100&page=1";
+        JSONObject existingResponse = apiJson("GET", domainsPath, token, null);
+        JSONArray existingDomains = existingResponse.optJSONArray("result");
+        if (existingDomains != null) {
+            for (int i = 0; i < existingDomains.length(); i++) {
+                JSONObject existing = existingDomains.optJSONObject(i);
+                if (existing == null || !hostname.equalsIgnoreCase(existing.optString("hostname", ""))) {
+                    continue;
+                }
+                String existingWorker = existing.optString("service", "");
+                if (!workerName.equalsIgnoreCase(existingWorker)) {
+                    throw new IllegalStateException("The hostname " + hostname
+                            + " is already attached to another Cloudflare Worker ("
+                            + existingWorker + "). AgentDroid will not take over or replace another Worker. Detach that custom domain in Cloudflare first, or choose a different subdomain.");
+                }
+                if (!zoneId.equalsIgnoreCase(existing.optString("zone_id", ""))) {
+                    throw new IllegalStateException("Cloudflare has an existing Worker attachment for "
+                            + hostname + " in a different zone than the active root zone found for this account.");
+                }
+                if (existing.optBoolean("enabled", false)) {
+                    return;
+                }
+                break;
+            }
+        }
+
         JSONObject domain = new JSONObject();
         domain.put("hostname", hostname);
         domain.put("service", workerName);
-        domain.put("zone_id", zone.optString("id", ""));
-        domain.put("zone_name", zone.optString("name", ""));
+        domain.put("zone_id", zoneId);
+        domain.put("zone_name", zoneName);
         domain.put("enabled", true);
         domain.put("previews_enabled", false);
         JSONObject response = apiJson("PUT",
@@ -394,7 +423,7 @@ public final class CloudflareProvisioner {
 
     private static JSONObject awaitCustomDomainHealth(String baseUrl,
                                                        ProgressListener listener) throws Exception {
-        final long timeoutNanos = TimeUnit.SECONDS.toNanos(120L);
+        final long timeoutNanos = TimeUnit.SECONDS.toNanos(300L);
         final long deadline = System.nanoTime() + timeoutNanos;
         long delaySeconds = 2L;
         Exception lastError = null;
@@ -406,21 +435,29 @@ public final class CloudflareProvisioner {
                 lastError = error;
                 long remainingNanos = deadline - System.nanoTime();
                 if (remainingNanos <= 0L) break;
-                progress(listener, "Cloudflare attached the custom domain. Waiting for DNS and its HTTPS certificate to become ready…");
+                progress(listener, "Cloudflare has attached the custom domain. Waiting for its automatically managed DNS record and HTTPS certificate to become reachable…");
                 long remainingMillis = TimeUnit.NANOSECONDS.toMillis(remainingNanos);
                 Thread.sleep(Math.min(TimeUnit.SECONDS.toMillis(delaySeconds), remainingMillis));
                 delaySeconds = Math.min(delaySeconds * 2L, 10L);
             }
         }
-        throw new IllegalStateException("Cloudflare attached the custom domain, but its HTTPS health endpoint did not become ready within 120 seconds. Check the active zone, DNS and edge certificate, then retry.", lastError);
+        throw new IllegalStateException("Cloudflare accepted the custom domain, but "
+                + baseUrl + " did not become reachable within 5 minutes. Cloudflare normally creates the DNS record and edge certificate automatically. Confirm that the root domain's nameservers point to Cloudflare and that DNSSEC is not causing resolution failures, then retry; AgentDroid will reuse the existing Worker attachment.", lastError);
     }
 
     private static boolean isCustomDomainRoutePending(Throwable error) {
         for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof java.net.UnknownHostException
+                    || current instanceof javax.net.ssl.SSLHandshakeException) {
+                return true;
+            }
             String message = current.getMessage();
             if (message == null) continue;
             String normalized = message.toLowerCase(java.util.Locale.ROOT);
-            if (normalized.contains("unknownhost") || normalized.contains("sslhandshake")
+            if (normalized.contains("unknownhost") || normalized.contains("unable to resolve host")
+                    || normalized.contains("no address associated with hostname")
+                    || normalized.contains("name or service not known")
+                    || normalized.contains("sslhandshake")
                     || normalized.contains("connection reset") || normalized.contains("failed to connect")
                     || normalized.contains("timed out") || normalized.contains("sockettimeout")
                     || normalized.contains("error 1016") || normalized.contains("error 522")
