@@ -29,6 +29,8 @@ import android.webkit.SslErrorHandler;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.SafeBrowsingResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -101,6 +103,7 @@ public final class MainActivity extends Activity {
     private Runnable signalPollRunnable;
     private final Set<String> shownApprovalRequests = new HashSet<String>();
     private boolean approvalDialogShowing;
+    private int rendererRecoveryCount;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -434,6 +437,20 @@ public final class MainActivity extends Activity {
                 diagnosticLog.add("security", "TLS certificate error; navigation was blocked.");
                 handler.cancel();
             }
+
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                recoverRenderer(view, detail);
+                return true;
+            }
+
+            @Override public void onSafeBrowsingHit(WebView view, WebResourceRequest request,
+                                                    int threatType, SafeBrowsingResponse response) {
+                Uri unsafeUrl = request == null ? null : request.getUrl();
+                String host = unsafeUrl == null ? "unknown site" : String.valueOf(unsafeUrl.getHost());
+                diagnosticLog.add("security", "Safe Browsing blocked " + host + " (threat type " + threatType + ").");
+                if (pageStatus != null) pageStatus.setText("Unsafe site blocked  ·  " + host);
+                if (response != null) response.backToSafety(true);
+            }
         });
 
         browser.setWebChromeClient(new WebChromeClient() {
@@ -454,6 +471,60 @@ public final class MainActivity extends Activity {
                 diagnosticLog.add("permission", "Website device permission request was denied by default.");
             }
         });
+    }
+
+    private void recoverRenderer(WebView failedView, RenderProcessGoneDetail detail) {
+        if (failedView == null || failedView != browser) return;
+
+        boolean crashed = detail != null && detail.didCrash();
+        diagnosticLog.add("browser", crashed
+                ? "WebView renderer crashed; the browser view is being recreated."
+                : "WebView renderer was terminated by Android; the browser view is being recreated.");
+
+        if (agentRunning) {
+            finishAgent("The browser renderer stopped unexpectedly. The active task was halted; review the page before starting again.");
+        }
+
+        if (!(failedView.getParent() instanceof ViewGroup)) {
+            browser = null;
+            javascriptAllowedOrigin = "";
+            if (pageStatus != null) pageStatus.setText("Browser stopped  ·  reopen the app to continue");
+            try { failedView.destroy(); } catch (RuntimeException ignored) { }
+            return;
+        }
+
+        ViewGroup container = (ViewGroup) failedView.getParent();
+        int childIndex = container.indexOfChild(failedView);
+        ViewGroup.LayoutParams layoutParams = failedView.getLayoutParams();
+        container.removeView(failedView);
+        browser = null;
+        try { failedView.destroy(); } catch (RuntimeException ignored) { }
+
+        WebView replacement = new WebView(this);
+        replacement.setBackgroundColor(colorSurface());
+        replacement.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        int insertAt = childIndex < 0 ? container.getChildCount() : childIndex;
+        if (layoutParams == null) {
+            layoutParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        }
+        container.addView(replacement, insertAt, layoutParams);
+        browser = replacement;
+
+        // Renderer termination starts a fresh page session; require renewed site JavaScript consent.
+        javascriptAllowedOrigin = "";
+        configureBrowser();
+        applyPageJavaScriptPolicy();
+
+        rendererRecoveryCount++;
+        String restoreUrl = AgentActionExecutor.safeWebUrl(currentUrl);
+        if (rendererRecoveryCount <= 2 && restoreUrl != null) {
+            if (pageStatus != null) pageStatus.setText("Browser recovered  ·  reloading current page");
+            navigate(restoreUrl);
+        } else {
+            if (pageStatus != null) pageStatus.setText("Browser paused after repeated renderer failures.");
+            appendOutput("The browser renderer has stopped repeatedly. Automatic reload is paused to avoid a crash loop. Review the site, then press Go to retry manually.");
+        }
     }
 
     private void loadAddress() {
