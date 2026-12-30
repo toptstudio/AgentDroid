@@ -7,8 +7,8 @@ const vm = require("node:vm");
 
 const sourcePath = path.join(__dirname, "..", "src", "studio", "topt", "agentdroid", "browser", "PageInspector.java");
 const source = fs.readFileSync(sourcePath, "utf8");
-const inspectMatch = source.match(/private\\s+static\\s+final\\s+String\\s+INSPECT_SCRIPT\\s*=\\s*("(?:\\.|[^"\\])*");/);
-const crawlMatch = source.match(/private\\s+static\\s+final\\s+String\\s+CRAWL_SCRIPT\\s*=\\s*("(?:\\.|[^"\\])*");/);
+const inspectMatch = source.match(/private\s+static\s+final\s+String\s+INSPECT_SCRIPT\s*=\s*("(?:\\.|[^"\\])*");/);
+const crawlMatch = source.match(/private\s+static\s+final\s+String\s+CRAWL_SCRIPT\s*=\s*("(?:\\.|[^"\\])*");/);
 if (!inspectMatch) throw new Error("Could not find the INSPECT_SCRIPT Java string literal.");
 if (!crawlMatch) throw new Error("Could not find the CRAWL_SCRIPT Java string literal.");
 
