@@ -60,8 +60,8 @@ if grep -Fq 'awaitCustomDomainHealth' "$CLOUDFLARE_PROVISIONER" \
     echo 'Automatic hosting must not use a five-minute DNS polling countdown.' >&2
     exit 1
 fi
-if grep -Fq '"/accounts/" + account + "/workers/domains/" + domainId' "$CLOUDFLARE_PROVISIONER" \
-        || grep -Fq '"/accounts/" + account + "/workers/scripts/" + workerName' "$CLOUDFLARE_PROVISIONER"; then
+if grep -Fq 'apiJson("DELETE", "/accounts/" + account + "/workers/domains/' "$CLOUDFLARE_PROVISIONER" \
+        || grep -Fq 'apiJson("DELETE", "/accounts/" + account + "/workers/scripts/' "$CLOUDFLARE_PROVISIONER"; then
     echo 'Automatic hosting must not delete a live Worker Custom Domain or Worker script during updates.' >&2
     exit 1
 fi

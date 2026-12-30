@@ -155,14 +155,10 @@ public final class SignalBridgeClient {
                     String data = record.optString("data", "").trim();
                     if (data.isEmpty()) continue;
                     try {
-                        InetAddress parsed = InetAddress.getByName(data);
-                        byte[] raw = parsed.getAddress();
-                        if ((wantedType == 1 && raw.length != 4)
-                                || (wantedType == 28 && raw.length != 16)) continue;
-                        InetAddress address = InetAddress.getByAddress(hostname, raw);
+                        InetAddress address = parseDnsAddress(hostname, data, wantedType);
                         if (seen.add(address.getHostAddress())) addresses.add(address);
                     } catch (Exception invalidAddress) {
-                        appendDnsDiagnostic(diagnostics, recordType + " returned an invalid address");
+                        appendDnsDiagnostic(diagnostics, recordType + " returned an invalid numeric address");
                     }
                 }
             } catch (Exception resolverError) {
@@ -177,6 +173,31 @@ public final class SignalBridgeClient {
                 + detail + "). Check the Custom Domain record in the active Cloudflare zone.");
         combined.initCause(systemError);
         throw combined;
+    }
+
+    private static InetAddress parseDnsAddress(String hostname, String value,
+                                                int recordType) throws Exception {
+        if (recordType == 1) {
+            String[] labels = value.split("\\.", -1);
+            if (labels.length != 4) throw new IllegalArgumentException("Invalid IPv4 answer.");
+            byte[] raw = new byte[4];
+            for (int i = 0; i < labels.length; i++) {
+                if (!labels[i].matches("[0-9]{1,3}")) {
+                    throw new IllegalArgumentException("Invalid IPv4 answer.");
+                }
+                int octet = Integer.parseInt(labels[i]);
+                if (octet > 255) throw new IllegalArgumentException("Invalid IPv4 answer.");
+                raw[i] = (byte) octet;
+            }
+            return InetAddress.getByAddress(hostname, raw);
+        }
+        if (recordType == 28 && value.indexOf(':') >= 0
+                && value.matches("(?i)[0-9a-f:.]+")) {
+            InetAddress parsed = InetAddress.getByName(value);
+            byte[] raw = parsed.getAddress();
+            if (raw.length == 16) return InetAddress.getByAddress(hostname, raw);
+        }
+        throw new IllegalArgumentException("Invalid DNS answer type or address.");
     }
 
     private static void appendDnsDiagnostic(StringBuilder target, String detail) {
