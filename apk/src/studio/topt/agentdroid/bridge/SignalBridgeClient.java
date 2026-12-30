@@ -169,11 +169,10 @@ public final class SignalBridgeClient {
     }
 
     private static okhttp3.Call newCall(Request request) {
-        String host = request.url().host();
-        OkHttpClient client = HTTP.newBuilder()
-                .certificatePinner(CloudflareTlsPins.forSignalHostname(host))
-                .build();
-        return client.newCall(request);
+        // Cloudflare rotates public edge certificates and their issuing CAs.
+        // Use Android's normal PKI chain and hostname verification for Worker
+        // custom domains; do not pin a public Cloudflare edge CA key here.
+        return HTTP.newCall(request);
     }
 
     private static void rememberProtocol(Response response) {

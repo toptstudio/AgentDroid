@@ -34,6 +34,8 @@ The Android app provisions directly through the Cloudflare HTTPS API:
 
 An existing attachment to a different Worker is never taken over automatically. A conflicting CNAME must be removed or a different subdomain chosen.
 
+Android validates the custom-domain HTTPS certificate using the platform's trusted CA store and normal hostname verification. AgentDroid intentionally does not pin Cloudflare's public edge certificate for the custom domain because Cloudflare rotates those certificates and issuing CAs; the Cloudflare API endpoint retains its separate API-client TLS policy.
+
 AgentDroid does **not** create, enable, disable or otherwise modify a `workers.dev` route. Any existing workers.dev address is left untouched. It remains optional and can be enabled or disabled separately in Cloudflare.
 
 No computer, Node.js, npm installation, Wrangler login, manual database ID edit, `openssl`, `wrangler secret put` or separate `wrangler deploy` command is required. After successful access verification, the Account ID and API token are saved on this phone using Android Keystore-backed AES-GCM encryption. They are not stored as plaintext preferences or sent to the Worker; revoke the Cloudflare token at any time to invalidate the saved credential.

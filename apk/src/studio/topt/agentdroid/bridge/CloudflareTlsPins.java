@@ -31,14 +31,8 @@ public final class CloudflareTlsPins {
             .add("**.workers.dev", CLOUDFLARE_EDGE_CA_PINS)
             .build();
 
-    public static CertificatePinner forSignalHostname(String hostname) {
-        if (hostname == null || hostname.trim().isEmpty()) {
-            throw new IllegalArgumentException("A Cloudflare Worker hostname is required for TLS pinning.");
-        }
-        return new CertificatePinner.Builder()
-                .add(hostname.toLowerCase(java.util.Locale.ROOT), CLOUDFLARE_EDGE_CA_PINS)
-                .build();
-    }
-
+    // Worker custom domains use Android's system trust store because Cloudflare
+    // rotates public edge certificates and does not support HPKP for these certs.
+    // PINNER remains dedicated to the Cloudflare API endpoint.
     private CloudflareTlsPins() { }
 }

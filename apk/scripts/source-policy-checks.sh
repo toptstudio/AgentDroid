@@ -120,9 +120,10 @@ if ! grep -q 'WebView returned no page snapshot' "$PAGE_INSPECTOR"; then
     echo 'Page inspection must safely handle null JavaScript evaluation results.' >&2
     exit 1
 fi
-if ! grep -q 'forSignalHostname(host)' "$SIGNAL_CLIENT" \
-        || ! grep -q 'forSignalHostname(String hostname)' "$APK_ROOT/src/studio/topt/agentdroid/bridge/CloudflareTlsPins.java"; then
-    echo 'Signal bridge custom domains must retain Cloudflare edge CA certificate pinning.' >&2
+if ! grep -Fq 'return HTTP.newCall(request);' "$SIGNAL_CLIENT" \
+        || grep -Fq 'forSignalHostname' "$SIGNAL_CLIENT" \
+        || grep -Fq 'forSignalHostname' "$APK_ROOT/src/studio/topt/agentdroid/bridge/CloudflareTlsPins.java"; then
+    echo 'Signal custom domains must use Android platform CA validation instead of pinning rotating Cloudflare edge certificates.' >&2
     exit 1
 fi
 if ! grep -q 'cloudflareCustomHostname' "$SIGNAL_SETTINGS" \
@@ -218,8 +219,9 @@ for SOURCE_FILE in "$SIGNAL_SETTINGS" "$APK_ROOT/src/studio/topt/agentdroid/brid
     fi
 done
 
-if ! grep -q 'forSignalHostname(host)' "$SIGNAL_CLIENT"; then
-    echo 'Signal bridge requests must pin the selected Cloudflare custom hostname dynamically.' >&2
+if ! grep -Fq 'return HTTP.newCall(request);' "$SIGNAL_CLIENT" \
+        || grep -Fq 'certificatePinner(' "$SIGNAL_CLIENT"; then
+    echo 'Signal bridge HTTPS must retain system trust and hostname validation for Cloudflare custom domains.' >&2
     exit 1
 fi
 if ! grep -q 'certificatePinner(CloudflareTlsPins.PINNER)' \

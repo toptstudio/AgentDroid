@@ -427,28 +427,75 @@ public final class CloudflareProvisioner {
         final long deadline = System.nanoTime() + timeoutNanos;
         long delaySeconds = 2L;
         Exception lastError = null;
+        String lastStage = "Waiting for DNS and HTTPS";
         while (true) {
             try {
+                progress(listener, "Cloudflare attached the custom domain. Checking its HTTPS health endpoint…");
                 return SignalBridgeClient.checkHealth(baseUrl);
             } catch (Exception error) {
-                if (!isCustomDomainRoutePending(error)) throw error;
+                if (!isCustomDomainRoutePending(error)) {
+                    throw new IllegalStateException("The custom domain is attached, but its HTTPS health check failed: "
+                            + safeNetworkFailure(error), error);
+                }
                 lastError = error;
+                lastStage = customDomainPendingStage(error);
                 long remainingNanos = deadline - System.nanoTime();
                 if (remainingNanos <= 0L) break;
-                progress(listener, "Cloudflare has attached the custom domain. Waiting for its automatically managed DNS record and HTTPS certificate to become reachable…");
+                long elapsedSeconds = 300L - TimeUnit.NANOSECONDS.toSeconds(remainingNanos);
+                progress(listener, "Custom domain attached. " + lastStage
+                        + " Retrying for up to 5 minutes (" + elapsedSeconds + "s elapsed)…");
                 long remainingMillis = TimeUnit.NANOSECONDS.toMillis(remainingNanos);
                 Thread.sleep(Math.min(TimeUnit.SECONDS.toMillis(delaySeconds), remainingMillis));
                 delaySeconds = Math.min(delaySeconds * 2L, 10L);
             }
         }
-        throw new IllegalStateException("Cloudflare accepted the custom domain, but "
-                + baseUrl + " did not become reachable within 5 minutes. Cloudflare normally creates the DNS record and edge certificate automatically. Confirm that the root domain's nameservers point to Cloudflare and that DNSSEC is not causing resolution failures, then retry; AgentDroid will reuse the existing Worker attachment.", lastError);
+        throw new IllegalStateException("Cloudflare attached " + baseUrl
+                + ", but the HTTPS health check did not become ready within 5 minutes. Last state: "
+                + lastStage + ". Last error: " + safeNetworkFailure(lastError)
+                + ". Check that toptstudio.xyz is Active in Cloudflare and its registrar nameservers point to Cloudflare. Also check DNSSEC and CAA restrictions. The Worker attachment is retained; retrying will reuse it.", lastError);
+    }
+
+    private static String customDomainPendingStage(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof java.net.UnknownHostException) {
+                return "DNS for the hostname is not visible to this phone yet.";
+            }
+            if (current instanceof javax.net.ssl.SSLHandshakeException) {
+                return "DNS is reachable, but the HTTPS certificate or TLS handshake is not ready.";
+            }
+            String message = current.getMessage();
+            if (message == null) continue;
+            String normalized = message.toLowerCase(java.util.Locale.ROOT);
+            if (normalized.contains("unable to resolve host")
+                    || normalized.contains("no address associated with hostname")
+                    || normalized.contains("name or service not known")
+                    || normalized.contains("unknownhost")) {
+                return "DNS for the hostname is not visible to this phone yet.";
+            }
+            if (normalized.contains("sslhandshake") || normalized.contains("certificate")) {
+                return "DNS is reachable, but the HTTPS certificate or TLS handshake is not ready.";
+            }
+        }
+        return "The Cloudflare edge is not responding consistently yet.";
+    }
+
+    private static String safeNetworkFailure(Throwable error) {
+        if (error == null) return "No response was received.";
+        Throwable deepest = error;
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            deepest = current;
+        }
+        String detail = deepest.getMessage();
+        if (detail == null || detail.trim().isEmpty()) detail = deepest.getClass().getSimpleName();
+        detail = detail.replaceAll("[\\r\\n]+", " ").trim();
+        return detail.length() > 180 ? detail.substring(0, 177) + "…" : detail;
     }
 
     private static boolean isCustomDomainRoutePending(Throwable error) {
         for (Throwable current = error; current != null; current = current.getCause()) {
             if (current instanceof java.net.UnknownHostException
-                    || current instanceof javax.net.ssl.SSLHandshakeException) {
+                    || current instanceof javax.net.ssl.SSLHandshakeException
+                    || current instanceof java.net.SocketTimeoutException) {
                 return true;
             }
             String message = current.getMessage();
