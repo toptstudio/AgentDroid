@@ -124,7 +124,7 @@ public final class SignalSettingsActivity extends Activity {
         cloudflareCustomHostname = field("signal.example.com", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         cloudflareCustomHostname.setSingleLine(true);
         hostingCard.addView(cloudflareCustomHostname, matchWrap());
-        TextView hostnameNote = text("Enter a subdomain inside a root domain already active in Cloudflare Websites, for example agent.toptstudio.xyz (root zone: toptstudio.xyz). Cloudflare creates the managed DNS record automatically. On a retry, AgentDroid can detach the exact hostname binding owned by its generated Worker, remove that generated Worker script, upload the current bundle and attach the hostname again. It never detaches another Worker's domain or deletes D1 data. All paths on this dedicated hostname go to the Worker. Do not use an existing CNAME or a hostname assigned to another service. Do not enter a workers.dev address here.");
+        TextView hostnameNote = text("Enter a subdomain inside a root domain already active in Cloudflare Websites, for example agent.toptstudio.xyz (root zone: toptstudio.xyz). Cloudflare manages the DNS record automatically. When you confirm hosting, AgentDroid can transfer this exact hostname from its current Worker to the AgentDroid Worker; the old Worker script and its data are kept. All paths on this dedicated hostname go to AgentDroid. Do not enter a workers.dev address here.");
         hostnameNote.setTextColor(secondary);
         hostnameNote.setTextSize(12);
         hostingCard.addView(hostnameNote);
@@ -851,8 +851,8 @@ public final class SignalSettingsActivity extends Activity {
 
         new AlertDialog.Builder(this)
                 .setTitle("Host on your custom domain?")
-                .setMessage("AgentDroid will create or reuse a D1 database, upload the Signal Worker and attach "
-                        + hostname + " as its custom domain. The hostname must belong to an active Cloudflare Websites zone in this account. Cloudflare creates the DNS record and HTTPS certificate. AgentDroid will not create, enable, disable or modify any workers.dev route. Any separate workers.dev address is optional and remains untouched.")
+                .setMessage("AgentDroid will create or reuse its D1 database, rebuild its generated Signal Worker and attach "
+                        + hostname + " as the custom domain. If this hostname is currently attached to another Worker (for example, 'agent'), AgentDroid will detach only this hostname from that Worker and move it to the AgentDroid Worker. The old Worker script and its data will not be deleted, but it will stop receiving requests on this hostname. Continue only if you authorize this hostname transfer. Cloudflare will create/manage the DNS record and HTTPS certificate. AgentDroid will not modify any workers.dev route.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Continue", (dialog, which) -> deployToCloudflare(account, token, hostname))
                 .show();

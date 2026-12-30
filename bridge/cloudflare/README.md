@@ -29,10 +29,10 @@ The Android app provisions directly through the Cloudflare HTTPS API:
 2. Creates or reuses the app's D1 database and applies its bundled SQL migrations.
 3. Generates a cryptographically random `SETUP_CODE`.
 4. Uploads the Worker with its D1 binding, Browser Run binding and `SETUP_CODE` secret binding.
-5. Checks for an existing custom-domain binding. If it belongs to the saved AgentDroid Worker, the app detaches that exact binding, deletes only the generated AgentDroid Worker script, uploads the current Worker bundle again, and reattaches the hostname. This forces a clean Worker and custom-domain provisioning cycle when an earlier attempt left an attachment without managed DNS. A domain owned by another Worker is never detached or taken over.
-6. The app reuses the existing D1 database and applies missing migrations without deleting database rows, then waits for DNS and HTTPS before saving the custom-domain URL and pairing this phone.
+5. Checks the exact custom-domain binding. After the user confirms the hosting action, the app detaches that hostname from its current Worker (including a pre-existing Worker such as `agent`) without deleting the old Worker script or its data.
+6. Deletes only the generated AgentDroid Worker script, uploads the current Worker bundle, and attaches the hostname to the new AgentDroid Worker. The app reuses the existing D1 database and applies missing migrations without deleting database rows, then waits for DNS and HTTPS before saving the custom-domain URL and pairing this phone.
 
-An existing attachment to a different Worker is never taken over automatically. A conflicting CNAME must be removed or a different subdomain chosen.
+A hostname transfer is performed only after the user confirms the in-app hosting dialog. The transfer removes the custom-domain binding only; the previously attached Worker script and its other routes remain intact. If Cloudflare reports a conflicting standalone DNS record rather than a Worker Custom Domain, AgentDroid stops and reports the conflict instead of deleting unrelated DNS records.
 
 Android validates the custom-domain HTTPS certificate using the platform's trusted CA store and normal hostname verification. AgentDroid intentionally does not pin Cloudflare's public edge certificate for the custom domain because Cloudflare rotates those certificates and issuing CAs; the Cloudflare API endpoint retains its separate API-client TLS policy.
 
