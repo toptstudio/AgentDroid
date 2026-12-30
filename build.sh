@@ -35,6 +35,19 @@ fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || fail "Required command '$1' is missing."; }
 
 for tool in java javac keytool zip unzip curl sha256sum; do need "$tool"; done
+
+CLOUDFLARE_BUNDLE_DIR="$BUILD_DIR/cloudflare-worker"
+if [[ ! -s "$CLOUDFLARE_BUNDLE_DIR/worker.mjs" ]]; then
+    need node
+    need npm
+    printf 'Bundling the Cloudflare Signal Worker for in-app hosting...\n'
+    (cd "$PROJECT_DIR/bridge/cloudflare" && npm install && npm run bundle)
+    mapfile -t WORKER_BUNDLES < <(find "$CLOUDFLARE_BUNDLE_DIR" -maxdepth 1 -type f \\( -name '*.js' -o -name '*.mjs' \\) ! -name '*.map' -print)
+    [[ ${#WORKER_BUNDLES[@]} -eq 1 ]] || {
+        fail "Expected one bundled Cloudflare Worker entry point, found ${#WORKER_BUNDLES[@]}."
+    }
+    cp "${WORKER_BUNDLES[0]}" "$CLOUDFLARE_BUNDLE_DIR/worker.mjs"
+fi
 [[ -n "$SDK_ROOT" ]] || fail 'Set ANDROID_SDK_ROOT or ANDROID_HOME to an installed Android SDK.'
 ANDROID_JAR="${ANDROID_JAR:-$SDK_ROOT/platforms/android-${ANDROID_API_LEVEL}/android.jar}"
 BUILD_TOOLS_DIR="$SDK_ROOT/build-tools/$ANDROID_BUILD_TOOLS_VERSION"
