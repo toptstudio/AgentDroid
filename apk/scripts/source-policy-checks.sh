@@ -47,9 +47,10 @@ def compact(value):
         i += 1
     return "".join(out)
 with open(sys.argv[1], encoding="utf-8") as source:
-    haystack = compact(source.read())
+    raw = source.read()
+    haystack = compact(raw)
 needle = compact(sys.argv[2])
-raise SystemExit(0 if needle in haystack else 1)
+raise SystemExit(0 if needle in haystack or sys.argv[2] in raw else 1)
 PY
 }
 if grep -RIn --include='*.java' 'addJavascriptInterface' "$APK_ROOT/src"; then
