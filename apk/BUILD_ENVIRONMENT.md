@@ -45,7 +45,7 @@ R8 output is written to the ignored `apk/.build/reports/` directory during the b
 
 ## Signing
 
-All builds use the fixed PKCS#12 debug keystore `apk/signing/agentdroid-debug.keystore`, alias `androiddebugkey`, password `android`. It is checked into the repository for consistent local and CI signing. Certificate SHA-256: `27:41:BD:32:88:E0:1C:15:02:43:B1:96:45:EE:FB:7B:91:09:A5:3A:E5:04:3B:F6:83:8A:F1:25:C2:35:CC:D7`.
+All builds use the fixed PKCS#12 debug keystore `apk/signing/agentdroid-debug.keystore.b64` (decoded to `apk/signing/agentdroid-debug.keystore` during a build), alias `androiddebugkey`, password `android`. It is checked into the repository for consistent local and CI signing. Certificate SHA-256: `27:41:BD:32:88:E0:1C:15:02:43:B1:96:45:EE:FB:7B:91:09:A5:3A:E5:04:3B:F6:83:8A:F1:25:C2:35:CC:D7`.
 
 This is a public debug-only signing identity. Anyone with repository access can sign as AgentDroid. Do not use it for Play Store or production releases.
 
