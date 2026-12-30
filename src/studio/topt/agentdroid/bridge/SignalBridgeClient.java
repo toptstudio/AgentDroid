@@ -43,6 +43,10 @@ public final class SignalBridgeClient {
         return protocol;
     }
 
+    public static JSONObject checkHealth(String baseUrl) throws Exception {
+        return get(endpoint(baseUrl, "/api/health"), null);
+    }
+
     public static JSONObject pair(String baseUrl, String setupCode, String controlCode, String deviceToken) throws Exception {
         JSONObject body = new JSONObject();
         body.put("control_code", controlCode);
@@ -141,7 +145,7 @@ public final class SignalBridgeClient {
                 .url(url)
                 .header("Accept", "application/json")
                 .header("Cache-Control", "no-store")
-                .header("User-Agent", "AgentDroid/0.3.4 Android");
+                .header("User-Agent", "AgentDroid/0.3.5 Android");
         if (deviceToken != null && !deviceToken.isEmpty()) {
             builder.header("Authorization", "Bearer " + deviceToken);
         }
