@@ -29,6 +29,16 @@ fi
 
 bash "$ROOT/scripts/check-version-consistency.sh"
 
+SIGNAL_SETTINGS="$ROOT/src/studio/topt/agentdroid/SignalSettingsActivity.java"
+if grep -nE 'accessUrl[.]setText[(].*(/secret=|saved|controlCode|privateUrl|[+][[:space:]]*code)' "$SIGNAL_SETTINGS"; then
+    echo 'A private Signal URL must be redacted in UI text; construct the real URL only for explicit copy actions.' >&2
+    exit 1
+fi
+if grep -nE 'controlCode[.]setText[(]saved[)]' "$SIGNAL_SETTINGS"; then
+    echo 'The saved Signal control code must not be populated into a visible input field.' >&2
+    exit 1
+fi
+
 MAIN_ACTIVITY="$ROOT/src/studio/topt/agentdroid/MainActivity.java"
 if ! grep -q 'onRenderProcessGone' "$MAIN_ACTIVITY"; then
     echo 'WebView renderer termination must be handled without crashing the app.' >&2
