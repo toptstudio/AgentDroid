@@ -38,6 +38,7 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ImageButton;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -84,6 +85,8 @@ public final class MainActivity extends Activity {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final DiagnosticLog diagnosticLog = new DiagnosticLog();
     private WebView browser;
+    private ImageButton browserBackButton;
+    private ImageButton browserForwardButton;
     private EditText addressInput;
     private EditText taskInput;
     private TextView pageStatus;
@@ -131,7 +134,7 @@ public final class MainActivity extends Activity {
         LinearLayout brandBar = new LinearLayout(this);
         brandBar.setOrientation(LinearLayout.HORIZONTAL);
         brandBar.setGravity(Gravity.CENTER_VERTICAL);
-        brandBar.setPadding(dp(16), dp(8), dp(12), dp(8));
+        brandBar.setPadding(dp(12), dp(6), dp(8), dp(6));
         brandBar.setBackgroundColor(Color.rgb(16, 24, 39));
         TextView brand = new TextView(this);
         brand.setText("AGENTDROID");
@@ -141,6 +144,7 @@ public final class MainActivity extends Activity {
         brandBar.addView(brand, new LinearLayout.LayoutParams(0, dp(34), 1f));
         TextView localTag = new TextView(this);
         localTag.setText("ANDROID-FIRST");
+        if (getResources().getConfiguration().screenWidthDp < 400) localTag.setVisibility(View.GONE);
         localTag.setTextColor(Color.rgb(67, 214, 197));
         localTag.setTextSize(10);
         localTag.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -155,24 +159,27 @@ public final class MainActivity extends Activity {
                         + error.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
             }
         });
-        LinearLayout.LayoutParams signalParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+        signal.setMinHeight(dp(48));
+        LinearLayout.LayoutParams signalParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
         signalParams.leftMargin = dp(5);
         brandBar.addView(signal, signalParams);
         Button theme = smallButton("Theme", false);
         theme.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showThemePicker(); }
         });
-        LinearLayout.LayoutParams themeParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+        theme.setMinHeight(dp(48));
+        LinearLayout.LayoutParams themeParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
         themeParams.leftMargin = dp(5);
         brandBar.addView(theme, themeParams);
         Button settings = smallButton("Settings", false);
         settings.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showModelSettings(); }
         });
-        LinearLayout.LayoutParams settingsParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+        settings.setMinHeight(dp(48));
+        LinearLayout.LayoutParams settingsParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
         settingsParams.leftMargin = dp(12);
         brandBar.addView(settings, settingsParams);
-        root.addView(brandBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)));
+        root.addView(brandBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(62)));
 
         boolean wide = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE
                 || getResources().getConfiguration().screenWidthDp >= 700;
@@ -208,16 +215,21 @@ public final class MainActivity extends Activity {
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setOrientation(LinearLayout.HORIZONTAL);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        toolbar.setPadding(dp(7), dp(7), dp(7), dp(5));
+        toolbar.setPadding(dp(7), dp(4), dp(7), dp(4));
         toolbar.setBackgroundColor(colorSurface());
-        Button back = smallButton("‹", true);
-        back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (browser.canGoBack()) browser.goBack(); } });
-        toolbar.addView(back, new LinearLayout.LayoutParams(dp(38), dp(38)));
-        Button forward = smallButton("›", true);
-        forward.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (browser.canGoForward()) browser.goForward(); } });
-        LinearLayout.LayoutParams navParams = new LinearLayout.LayoutParams(dp(38), dp(38));
+        browserBackButton = navigationButton(R.drawable.ic_arrow_back, "Go back");
+        browserBackButton.setOnClickListener(v -> {
+            if (browser != null && browser.canGoBack()) browser.goBack();
+        });
+        toolbar.addView(browserBackButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+
+        browserForwardButton = navigationButton(R.drawable.ic_arrow_forward, "Go forward");
+        browserForwardButton.setOnClickListener(v -> {
+            if (browser != null && browser.canGoForward()) browser.goForward();
+        });
+        LinearLayout.LayoutParams navParams = new LinearLayout.LayoutParams(dp(48), dp(48));
         navParams.leftMargin = dp(4);
-        toolbar.addView(forward, navParams);
+        toolbar.addView(browserForwardButton, navParams);
 
         addressInput = new EditText(this);
         addressInput.setSingleLine(true);
@@ -244,7 +256,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams goParams = new LinearLayout.LayoutParams(dp(45), dp(38));
         goParams.leftMargin = dp(5);
         toolbar.addView(go, goParams);
-        pane.addView(toolbar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+        pane.addView(toolbar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
 
         pageProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         pageProgress.setMax(100);
@@ -397,10 +409,12 @@ public final class MainActivity extends Activity {
                 pageStatus.setText("Loading  ·  " + shortUrl(url));
                 pageProgress.setVisibility(View.VISIBLE);
                 pageProgress.setProgress(8);
+                updateBrowserNavigationButtons();
             }
 
             @Override public void onPageFinished(WebView view, String url) {
                 currentUrl = url;
+                updateBrowserNavigationButtons();
                 rendererRecoveryCount = 0;
                 if (!addressInput.hasFocus()) addressInput.setText(url);
                 pageProgress.setProgress(100);
@@ -1294,6 +1308,34 @@ public final class MainActivity extends Activity {
             InputMethodManager manager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
             if (manager != null) manager.hideSoftInputFromWindow(view.getWindowToken(), 0);
         } catch (Exception ignored) { }
+    }
+
+    private ImageButton navigationButton(int drawableResource, String description) {
+        ImageButton button = new ImageButton(this);
+        button.setImageResource(drawableResource);
+        button.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+        button.setPadding(dp(12), dp(12), dp(12), dp(12));
+        button.setBackground(cardBackground(colorButtonSurface(), 11));
+        button.setColorFilter(colorTextSecondary());
+        button.setContentDescription(description);
+        button.setMinimumWidth(dp(48));
+        button.setMinimumHeight(dp(48));
+        button.setFocusable(true);
+        return button;
+    }
+
+    private void updateBrowserNavigationButtons() {
+        if (browser == null) return;
+        if (browserBackButton != null) {
+            boolean enabled = browser.canGoBack();
+            browserBackButton.setEnabled(enabled);
+            browserBackButton.setAlpha(enabled ? 1f : 0.38f);
+        }
+        if (browserForwardButton != null) {
+            boolean enabled = browser.canGoForward();
+            browserForwardButton.setEnabled(enabled);
+            browserForwardButton.setAlpha(enabled ? 1f : 0.38f);
+        }
     }
 
     private Button smallButton(String text, boolean filled) {
