@@ -342,10 +342,10 @@ public final class SignalSettingsActivity extends Activity {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         baseUrl.setText(prefs.getString("signal_bridge_url", ""));
         prefs.edit().remove("signal_cloudflare_account_id").apply();
+        String base = SignalBridgeClient.normalizeBaseUrl(baseUrl.getText().toString());
+        if (base != null) accessUrl.setText(redactedPrivateUrl(base));
         try {
             if (BridgeCredentialStore.hasControlCode(this)) {
-                String base = SignalBridgeClient.normalizeBaseUrl(baseUrl.getText().toString());
-                if (base != null) accessUrl.setText(redactedPrivateUrl(base));
                 status.setText(BridgeCredentialStore.hasDeviceToken(this)
                         ? "PAIRED · Private URL code and device credential are stored encrypted on this phone."
                         : "A private control code is stored encrypted. Generate or enter a code to pair this phone.");
@@ -411,8 +411,7 @@ public final class SignalSettingsActivity extends Activity {
 
     private void refreshPrivateUrlPreview(String normalizedBase) {
         if (normalizedBase == null) return;
-        String code = controlCode.getText().toString().trim();
-        if (isControlCode(code)) accessUrl.setText(redactedPrivateUrl(normalizedBase));
+        accessUrl.setText(redactedPrivateUrl(normalizedBase));
     }
 
     private static boolean isControlCode(String value) {
