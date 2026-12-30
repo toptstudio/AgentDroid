@@ -103,9 +103,13 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - name: Validate page-inspection JavaScript
+      - name: Validate page-inspection JavaScript and minifier tooling
         shell: bash
-        run: node apk/scripts/check-page-inspector.js
+        run: |
+          set -Eeuo pipefail
+          node --check apk/scripts/check-page-inspector.js
+          node --check apk/scripts/minify-page-inspector.js
+          node apk/scripts/check-page-inspector.js
 
       - name: Bundle Cloudflare Worker for the Android in-app deployer
         working-directory: bridge/cloudflare
