@@ -8,3 +8,6 @@ local.properties
 .idea/
 *.iml
 .DS_Store
+
+# Local Node tooling used to bundle and minify the Cloudflare Worker.
+**/node_modules/
