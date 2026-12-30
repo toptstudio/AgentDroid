@@ -113,12 +113,24 @@ keytool -list -keystore "$KEYSTORE" -storetype PKCS12 \
 rm -rf "$GEN_DIR" "$OBJ_DIR" "$BIN_DIR"
 mkdir -p "$GEN_DIR" "$OBJ_DIR" "$BIN_DIR" "$DEX_DIR" "$REPORT_DIR" "$R8_REPORT_DIR"
 
+CLOUDFLARE_BUNDLE_DIR="$BUILD_DIR/cloudflare-worker"
+CLOUDFLARE_ASSET_DIR="$GEN_DIR/assets/cloudflare"
+WORKER_BUNDLE="$CLOUDFLARE_BUNDLE_DIR/worker.mjs"
+[[ -s "$WORKER_BUNDLE" ]] || fail 'Cloudflare Worker bundle is missing. Run npm install and npm run bundle in bridge/cloudflare before building the APK.'
+mkdir -p "$CLOUDFLARE_ASSET_DIR/migrations"
+cp "$WORKER_BUNDLE" "$CLOUDFLARE_ASSET_DIR/worker.mjs"
+for migration in 0001_init.sql 0002_connection_approval.sql 0003_request_history_blocklist.sql 0004_device_profile.sql 0005_headless_browser_sessions.sql; do
+    source_migration="$PROJECT_DIR/bridge/cloudflare/migrations/$migration"
+    [[ -s "$source_migration" ]] || fail "Cloudflare migration asset is missing: $migration"
+    cp "$source_migration" "$CLOUDFLARE_ASSET_DIR/migrations/$migration"
+done
+
 printf '\n[1/5] Compile and link Android resources\n'
 "$AAPT2" compile --dir "$PROJECT_DIR/res" -o "$GEN_DIR/compiled-res.zip"
 "$AAPT2" link -I "$ANDROID_JAR" --manifest "$PROJECT_DIR/AndroidManifest.xml" --replace-version \
     --java "$GEN_DIR" --min-sdk-version 23 --target-sdk-version "$ANDROID_API_LEVEL" \
     --version-code "$APP_VERSION_CODE" --version-name "$APP_VERSION_NAME" \
-    -o "$BIN_DIR/resources.apk" "$GEN_DIR/compiled-res.zip"
+    -A "$GEN_DIR/assets" -o "$BIN_DIR/resources.apk" "$GEN_DIR/compiled-res.zip"
 
 printf '\n[2/5] Compile Java sources\n'
 mapfile -d '' JAVA_SOURCES < <(find "$PROJECT_DIR/src" "$GEN_DIR" -type f -name '*.java' -print0)
