@@ -145,8 +145,11 @@ public final class CloudflareProvisioner {
         progress(listener, "Uploading the AgentDroid Signal Worker…");
         uploadWorker(context, account, name, databaseId, setupCode, token);
 
-        progress(listener, "Checking the deployed Worker and database…");
-        JSONObject health = SignalBridgeClient.checkHealth(baseUrl);
+        progress(listener, "Enabling the Worker on its workers.dev URL…");
+        enableWorkerSubdomain(account, name, token);
+
+        progress(listener, "Waiting for the workers.dev URL and checking D1…");
+        JSONObject health = awaitWorkerHealth(baseUrl, listener);
         if (!"ready".equals(health.optString("database"))
                 || !"ready".equals(health.optString("schema"))
                 || !"configured".equals(health.optString("pairing_secret"))) {
@@ -156,6 +159,62 @@ public final class CloudflareProvisioner {
         BridgeCredentialStore.saveCloudflareWorkerName(context, name);
 
         return new Deployment(name, databaseName, databaseId, baseUrl, setupCode);
+    }
+
+    private static void enableWorkerSubdomain(String account, String workerName,
+                                               String token) throws Exception {
+        JSONObject settings = new JSONObject();
+        settings.put("enabled", true);
+        settings.put("previews_enabled", false);
+        JSONObject response = apiJson("POST",
+                "/accounts/" + account + "/workers/scripts/" + workerName + "/subdomain",
+                token, settings);
+        JSONObject result = response.optJSONObject("result");
+        if (result == null || !result.optBoolean("enabled")) {
+            throw new IllegalStateException("Cloudflare accepted the Worker upload but did not enable its workers.dev URL. Check that workers.dev is enabled for this account and that the API token has Workers Scripts: Write permission.");
+        }
+    }
+
+    private static JSONObject awaitWorkerHealth(String baseUrl,
+                                                ProgressListener listener) throws Exception {
+        final long timeoutNanos = TimeUnit.SECONDS.toNanos(120L);
+        final long deadline = System.nanoTime() + timeoutNanos;
+        long delaySeconds = 2L;
+        Exception lastRouteError = null;
+
+        while (true) {
+            try {
+                return SignalBridgeClient.checkHealth(baseUrl);
+            } catch (Exception error) {
+                if (!isWorkersDevRoutePending(error)) throw error;
+                lastRouteError = error;
+
+                long remainingNanos = deadline - System.nanoTime();
+                if (remainingNanos <= 0L) break;
+
+                progress(listener, "Cloudflare enabled the Worker URL. Waiting for route propagation…");
+                long remainingMillis = TimeUnit.NANOSECONDS.toMillis(remainingNanos);
+                Thread.sleep(Math.min(TimeUnit.SECONDS.toMillis(delaySeconds), remainingMillis));
+                delaySeconds = Math.min(delaySeconds * 2L, 10L);
+            }
+        }
+
+        throw new IllegalStateException("Cloudflare enabled the Worker, but its workers.dev URL still returned Error 1042 after 120 seconds. Confirm the account's workers.dev subdomain is active, then retry hosting.",
+                lastRouteError);
+    }
+
+    private static boolean isWorkersDevRoutePending(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            String message = current.getMessage();
+            if (message == null) continue;
+            String normalized = message.toLowerCase(java.util.Locale.ROOT);
+            if (normalized.contains("1042")
+                    || normalized.contains("no workers script was found")
+                    || normalized.contains("no worker serves a workers.dev url")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void applyMigrations(Context context, String account, String databaseId,

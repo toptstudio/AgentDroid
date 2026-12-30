@@ -44,6 +44,18 @@ if ! grep -q 'verifyAccess(account, token, listener)' "$CLOUDFLARE_PROVISIONER";
     echo 'Cloudflare deployment must run read-only account and permission checks before provisioning.' >&2
     exit 1
 fi
+if ! grep -q 'enableWorkerSubdomain(account, name, token)' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq '"/accounts/" + account + "/workers/scripts/" + workerName + "/subdomain"' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq 'settings.put("enabled", true)' "$CLOUDFLARE_PROVISIONER"; then
+    echo 'Cloudflare deployment must explicitly enable the uploaded Worker on its workers.dev URL.' >&2
+    exit 1
+fi
+if ! grep -q 'awaitWorkerHealth(baseUrl, listener)' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -q 'TimeUnit.SECONDS.toNanos(120L)' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -q 'isWorkersDevRoutePending(error)' "$CLOUDFLARE_PROVISIONER"; then
+    echo 'Cloudflare deployment must retry transient Error 1042 route propagation for up to two minutes.' >&2
+    exit 1
+fi
 if grep -Fq '"type", "browser_rendering"' "$CLOUDFLARE_PROVISIONER" \
         || ! grep -Fq '.put("type", "browser").put("name", "BROWSER")' "$CLOUDFLARE_PROVISIONER"; then
     echo 'Cloudflare Worker uploads must use the current browser binding type for BROWSER.' >&2
