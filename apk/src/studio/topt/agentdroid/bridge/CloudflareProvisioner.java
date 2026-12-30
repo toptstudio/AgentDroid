@@ -611,7 +611,8 @@ public final class CloudflareProvisioner {
             try (Response response = HTTP.newCall(request).execute()) {
                 JSONObject payload = readResponse(response);
                 if (!response.isSuccessful() || !payload.optBoolean("success")) {
-                    throw cloudflareError(response.code(), payload, method, path);
+                    throw cloudflareError(response.code(), payload, "PUT",
+                            "/accounts/" + account + "/workers/scripts/" + workerName);
                 }
             }
         } finally {
@@ -634,7 +635,7 @@ public final class CloudflareProvisioner {
         try (Response response = HTTP.newCall(builder.build()).execute()) {
             JSONObject payload = readResponse(response);
             if (!response.isSuccessful() || !payload.optBoolean("success")) {
-                throw cloudflareError(response.code(), payload);
+                throw cloudflareError(response.code(), payload, method, path);
             }
             return payload;
         }
