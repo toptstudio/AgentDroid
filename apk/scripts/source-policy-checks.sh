@@ -44,6 +44,11 @@ if ! grep -q 'verifyAccess(account, token, listener)' "$CLOUDFLARE_PROVISIONER";
     echo 'Cloudflare deployment must run read-only account and permission checks before provisioning.' >&2
     exit 1
 fi
+if grep -Fq '"type", "browser_rendering"' "$CLOUDFLARE_PROVISIONER" \
+        || ! grep -Fq '.put("type", "browser").put("name", "BROWSER")' "$CLOUDFLARE_PROVISIONER"; then
+    echo 'Cloudflare Worker uploads must use the current browser binding type for BROWSER.' >&2
+    exit 1
+fi
 if grep -q 'Browser Run: Edit' "$SIGNAL_SETTINGS"; then
     echo 'Browser Run REST API permission must not be required for the Worker binding deployment flow.' >&2
     exit 1
@@ -151,6 +156,27 @@ for config in configs:
             raise SystemExit("Cloudflare HTTPS endpoints must retain certificate pinning.")
 
 print("Network security checks passed: only exact loopback hosts permit HTTP.")
+PY
+python3 - "$APK_ROOT/res/drawable/ic_lock_open.xml" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+android = "{http://schemas.android.com/apk/res/android}"
+root = ET.parse(sys.argv[1]).getroot()
+if root.tag != "vector":
+    raise SystemExit("The unlocked credential icon must be an Android vector drawable.")
+if root.get(android + "viewportWidth") != "24" or root.get(android + "viewportHeight") != "24":
+    raise SystemExit("The unlocked credential icon must use a 24x24 viewport.")
+paths = root.findall("path")
+if len(paths) < 4:
+    raise SystemExit("The unlocked credential icon must keep its body, open shackle and keyhole as separate paths.")
+expected_shackle = "M7.5,9V6.5a4.5,4.5 0,0 1 9,0V7"
+if not any(path.get(android + "pathData") == expected_shackle for path in paths):
+    raise SystemExit("The unlocked credential icon's shackle geometry is missing or malformed.")
+if not all(path.get(android + "strokeColor") for path in paths):
+    raise SystemExit("The unlocked credential icon must use consistent stroked vector paths.")
+
+print("Unlocked credential vector checks passed.")
 PY
 if grep -nE 'controlCode[.]setText[(]saved[)]' "$SIGNAL_SETTINGS"; then
     echo 'The saved Signal control code must not be populated into a visible input field.' >&2

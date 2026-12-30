@@ -270,7 +270,7 @@ public final class CloudflareProvisioner {
             metadata.put("compatibility_flags", new JSONArray().put("nodejs_compat"));
             JSONArray bindings = new JSONArray();
             bindings.put(new JSONObject().put("type", "d1").put("name", "DB").put("id", databaseId));
-            bindings.put(new JSONObject().put("type", "browser_rendering").put("name", "BROWSER"));
+            bindings.put(new JSONObject().put("type", "browser").put("name", "BROWSER"));
             bindings.put(new JSONObject().put("type", "secret_text").put("name", "SETUP_CODE").put("text", setupCode));
             metadata.put("bindings", bindings);
 
