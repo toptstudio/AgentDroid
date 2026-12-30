@@ -64,7 +64,9 @@ public final class PageInspector {
 
     public static void cancelCrawl(WebView webView) {
         if (webView != null) {
-            webView.evaluateJavascript("if(window.__agentdroidCrawlState){window.__agentdroidCrawlState.cancelled=true;}", null);
+            try {
+                webView.evaluateJavascript("if(window.__agentdroidCrawlState){window.__agentdroidCrawlState.cancelled=true;}", null);
+            } catch (RuntimeException ignored) { }
         }
     }
 
@@ -79,25 +81,25 @@ public final class PageInspector {
         }
         try {
             webView.evaluateJavascript("JSON.stringify(window.__agentdroidCrawlState || {})", new ValueCallback<String>() {
-            @Override public void onReceiveValue(String value) {
-                try {
-                    JSONObject state = parseJsonResult(value);
-                    if (state.optBoolean("done")) {
-                        JSONObject result = state.optJSONObject("result");
-                        if (result == null) throw new IllegalStateException("The crawler returned no result.");
-                        callback.onResult(result);
+                @Override public void onReceiveValue(String value) {
+                    try {
+                        JSONObject state = parseJsonResult(value);
+                        if (state.optBoolean("done")) {
+                            JSONObject result = state.optJSONObject("result");
+                            if (result == null) throw new IllegalStateException("The crawler returned no result.");
+                            callback.onResult(result);
+                            return;
+                        }
+                    } catch (Exception e) {
+                        callback.onError("Could not read crawl results: " + e.getMessage());
                         return;
                     }
-                } catch (Exception e) {
-                    callback.onError("Could not read crawl results: " + e.getMessage());
-                    return;
+                    new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                        @Override public void run() {
+                            pollCrawl(webView, callback, attempt + 1);
+                        }
+                    }, CRAWL_POLL_INTERVAL_MS);
                 }
-                new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-                    @Override public void run() {
-                        pollCrawl(webView, callback, attempt + 1);
-                    }
-                }, CRAWL_POLL_INTERVAL_MS);
-            }
             });
         } catch (RuntimeException error) {
             callback.onError("Browser renderer stopped during the crawl.");
