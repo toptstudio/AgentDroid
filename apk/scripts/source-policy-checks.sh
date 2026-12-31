@@ -84,6 +84,7 @@ CREDENTIAL_STORE="$APK_ROOT/src/studio/topt/agentdroid/security/BridgeCredential
 MAIN_ACTIVITY="$APK_ROOT/src/studio/topt/agentdroid/MainActivity.java"
 PAGE_INSPECTOR="$APK_ROOT/src/studio/topt/agentdroid/browser/PageInspector.java"
 SIGNAL_CLIENT="$APK_ROOT/src/studio/topt/agentdroid/bridge/SignalBridgeClient.java"
+WORKER_SOURCE="$ROOT/bridge/cloudflare/src/index.ts"
 if ! java_has "$MAIN_ACTIVITY" 'navigationButton(R.drawable.ic_settings,"Open settings")' || ! java_has "$MAIN_ACTIVITY" 'new Intent(MainActivity.this,SignalSettingsActivity.class)' || ! java_has "$MAIN_ACTIVITY" 'R.drawable.ic_theme_auto' || ! java_has "$MAIN_ACTIVITY" 'R.drawable.ic_theme_light' || ! java_has "$MAIN_ACTIVITY" 'R.drawable.ic_theme_dark' || ! java_has "$SIGNAL_SETTINGS" 'addHeader(root,"Settings","APP SETTINGS")'; then
     echo 'Settings navigation and the three explicit appearance modes must remain available.' >&2
     exit 1
@@ -373,6 +374,22 @@ if ! java_has "$MAIN_ACTIVITY" 'onRenderProcessGone'; then
     echo 'WebView renderer termination must be handled without crashing the app.' >&2
     exit 1
 fi
+if ! java_has "$SIGNAL_CLIENT" 'public static JSONObject heartbeat' \
+        || ! java_has "$SIGNAL_CLIENT" 'public static JSONObject publishLocalCrawl' \
+        || ! java_has "$MAIN_ACTIVITY" 'PREF_PENDING_SIGNAL_RESULT' \
+        || ! java_has "$MAIN_ACTIVITY" 'sendSignalHeartbeatIfDue()' \
+        || ! java_has "$MAIN_ACTIVITY" 'Cloudflare confirmed storage' \
+        || ! java_has "$MAIN_ACTIVITY" 'promptShareLocalCrawl(result)' \
+        || ! grep -Fq 'path === "/api/device/heartbeat"' "$WORKER_SOURCE"; then
+    echo 'Remote phone jobs must keep a heartbeat, persist result uploads until acknowledged, and allow explicit sharing of local crawl reports.' >&2
+    exit 1
+fi
+if ! grep -Fq 'path === "/api/device/publish"' "$WORKER_SOURCE" \
+        || ! grep -Fq 'Job already has a different terminal result.' "$WORKER_SOURCE"; then
+    echo 'Cloudflare must support authenticated local-crawl publishing and idempotent result delivery.' >&2
+    exit 1
+fi
+
 if ! java_has "$MAIN_ACTIVITY" 'onSafeBrowsingHit'; then
     echo 'WebView Safe Browsing hits must have an explicit fail-closed response.' >&2
     exit 1

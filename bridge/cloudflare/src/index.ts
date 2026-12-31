@@ -749,6 +749,73 @@ export default {
       return json({ saved: true, device_profile: profile });
     }
 
+    if (path === "/api/device/heartbeat" && request.method === "POST") {
+      if (!await authorizeDevice(request, env)) return json({ error: "Device authentication failed." }, 401);
+      let body: any;
+      try { body = await request.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
+      const jobId = String(body?.job_id || "");
+      if (jobId && !/^[a-f0-9-]{36}$/i.test(jobId)) return json({ error: "Invalid active job id." }, 400);
+      const now = Date.now();
+      await env.DB.prepare("UPDATE bridge_config SET last_seen = ? WHERE id = 1").bind(now).run();
+      let activeJob = null;
+      if (jobId) {
+        activeJob = await env.DB.prepare(
+          "UPDATE jobs SET updated_at = ? WHERE job_id = ? AND status = 'running' AND approval_id IN " +
+          "(SELECT approval_id FROM approval_requests WHERE status = 'approved' AND session_expires_at > ?) RETURNING job_id"
+        ).bind(now, jobId, now).first();
+      }
+      return json({
+        online: true,
+        last_seen: new Date(now).toISOString(),
+        active_job: Boolean(activeJob)
+      });
+    }
+
+    if (path === "/api/device/publish" && request.method === "POST") {
+      if (!await authorizeDevice(request, env)) return json({ error: "Device authentication failed." }, 401);
+      let body: any;
+      try { body = await request.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
+      if (String(body?.command || "") !== "crawl") {
+        return json({ error: "Only local crawl results can be published through this endpoint." }, 400);
+      }
+      const requestId = String(body?.request_id || "");
+      if (!validRequestId(requestId)) return json({ error: "A unique request_id is required." }, 400);
+      const resultJson = JSON.stringify(body?.result ?? null);
+      if (new TextEncoder().encode(resultJson).length > MAX_RESULT_BYTES) {
+        return json({ error: "Crawl result exceeds the 250 KB storage limit." }, 413);
+      }
+      const now = Date.now();
+      const approved = await env.DB.prepare(
+        "SELECT approval_id FROM approval_requests WHERE status = 'approved' AND session_expires_at > ? " +
+        "ORDER BY decision_at DESC LIMIT 1"
+      ).bind(now).first();
+      if (!approved) return json({ error: "No active approved AI session is available to receive this crawl." }, 409);
+      const existing = await env.DB.prepare(
+        "SELECT job_id, status FROM jobs WHERE request_id = ? AND approval_id = ?"
+      ).bind(requestId, approved.approval_id).first();
+      if (existing) {
+        return json({ published: true, duplicate: true, command: "crawl", job_id: existing.job_id, status: existing.status });
+      }
+      const jobId = crypto.randomUUID();
+      await env.DB.prepare(
+        "INSERT OR IGNORE INTO jobs " +
+        "(job_id, approval_id, request_id, command, payload_json, status, result_json, error_text, created_at, updated_at) " +
+        "VALUES (?, ?, ?, 'crawl', ?, 'completed', ?, NULL, ?, ?)"
+      ).bind(jobId, approved.approval_id, requestId, JSON.stringify({ source: "local_crawl" }), resultJson, now, now).run();
+      const published = await env.DB.prepare(
+        "SELECT job_id, status FROM jobs WHERE request_id = ? AND approval_id = ?"
+      ).bind(requestId, approved.approval_id).first();
+      if (!published) return json({ error: "The crawl could not be published to the approved session." }, 409);
+      return json({
+        published: true,
+        duplicate: false,
+        command: "crawl",
+        job_id: published.job_id,
+        status: published.status,
+        retrieval: "get=" + published.job_id
+      }, 201);
+    }
+
     if (path === "/api/device/history" && request.method === "GET") {
       if (!await authorizeDevice(request, env)) return json({ error: "Device authentication failed." }, 401);
       const rows = await env.DB.prepare(
@@ -889,13 +956,27 @@ export default {
       const resultJson = JSON.stringify(body?.result ?? null);
       if (!/^[a-f0-9-]{36}$/i.test(jobId)) return json({ error: "Invalid job id." }, 400);
       if (new TextEncoder().encode(resultJson).length > MAX_RESULT_BYTES) return json({ error: "Result exceeds the 250 KB limit." }, 413);
+      const errorText = String(body?.error || "").slice(0, 1000) || null;
+      const now = Date.now();
+      const current = await env.DB.prepare(
+        "SELECT j.status, j.result_json, j.error_text FROM jobs j " +
+        "JOIN approval_requests a ON a.approval_id = j.approval_id " +
+        "WHERE j.job_id = ? AND a.status = 'approved' AND a.session_expires_at > ?"
+      ).bind(jobId, now).first();
+      if (!current) return json({ error: "Job not found or approved session expired." }, 404);
+      if (current.status === status && String(current.result_json || "") === resultJson
+        && (current.error_text || null) === errorText) {
+        return json({ saved: true, duplicate: true, job_id: jobId, status });
+      }
+      if (current.status !== "running") {
+        return json({ error: "Job already has a different terminal result.", status: current.status }, 409);
+      }
       const outcome = await env.DB.prepare(
         "UPDATE jobs SET status = ?, result_json = ?, error_text = ?, updated_at = ? " +
-        "WHERE job_id = ? AND status = 'running' AND approval_id IN " +
-        "(SELECT approval_id FROM approval_requests WHERE status = 'approved' AND session_expires_at > ?) RETURNING job_id"
-      ).bind(status, resultJson, String(body?.error || "").slice(0, 1000) || null, Date.now(), jobId, Date.now()).first();
-      if (!outcome) return json({ error: "Job not found, session expired, or job is no longer running." }, 404);
-      return json({ saved: true, job_id: jobId });
+        "WHERE job_id = ? AND status = 'running' RETURNING job_id"
+      ).bind(status, resultJson, errorText, now, jobId).first();
+      if (!outcome) return json({ error: "Job state changed before the result could be saved." }, 409);
+      return json({ saved: true, duplicate: false, job_id: jobId, status });
     }
 
     const initial = path.match(/^\/secret=(\d{12})\/?$/);

@@ -125,10 +125,12 @@ Cloud headless command allowlist: headless_html and headless_markdown.
 Internal device-only endpoints:
 - POST /api/pair (requires X-Setup-Code)
 - POST /api/device/profile (requires the device-token Authorization header; saves a limited handset profile)
+- POST /api/device/heartbeat (keeps the phone online during remote work and refreshes the active job timeout)
+- POST /api/device/publish (publishes a local same-origin crawl to the newest active approved session)
 - GET /api/device/approvals
 - POST /api/device/approval
 - GET /api/device/next
-- POST /api/device/result
+- POST /api/device/result (idempotent result receipt for safe upload retries)
 
 Phone polling and result upload require the separate 256-bit device token in the Authorization header. The token is never embedded in a URL.
 
@@ -151,7 +153,9 @@ Cloudflare plan limits can change. Check the current Browser Run usage limits be
 
 ## Android operation
 
-AgentDroid polls every six seconds while its MainActivity is foregrounded. Pending approval prompts also require the app to be foregrounded. Android may pause the app when backgrounded, killed or restricted by battery settings. Keep AgentDroid open during approval and phone-side commands. Headless commands do not require the phone to be online.
+AgentDroid polls every six seconds while idle. During a remote phone command, the activity keeps the signal loop alive, sends an authenticated heartbeat every ten seconds with the active job ID, and uses a foreground status notification. Cloudflare considers the phone online for 30 seconds after the latest heartbeat and refreshes the active job timeout while the heartbeat is valid. The Android app stores a command result locally before uploading it and retries until the Worker confirms saved=true; the Worker accepts an identical retry if the first acknowledgement was lost. Keep AgentDroid open during approval and phone-side commands and allow its foreground notification. Android may still pause or kill apps under aggressive battery restrictions. Headless commands do not require the phone to be online.
+
+The in-app Crawl button runs a local same-origin crawl. After completion, the owner can explicitly choose Share result. That authenticated device-only publish action stores the crawl as a completed crawl job in the newest active approved AI session. The approved client retrieves it using its own session URL with /get=JOB_ID (or /get=latest). Publishing does not create or approve a session.
 
 WorkManager periodic work has a 15-minute minimum interval, so it is not a substitute for a live six-second control channel. Do not promise always-on phone control while Android has stopped the app.
 

@@ -82,6 +82,16 @@ Use this session URL—not the original control URL—for all further operations
 
 Every command requires a **new unique** request ID (UUID recommended). Use a different request ID for every new command. Reopening the same command URL with the same request ID returns the same job rather than creating a duplicate.
 
+Phone commands are asynchronous. A 202 response with accepted=true means only that the Worker queued the job. The client must retain job_id and poll /get=JOB_ID (typically every 2 seconds, with cache disabled) until status is completed or failed. Do not create a second command while the first is queued or running. AgentDroid sends an authenticated active-job heartbeat every ten seconds during remote work, persists each result before upload, and retries upload until Cloudflare confirms saved=true. The Worker treats an identical repeated result as an idempotent retry. A running phone job times out after ten minutes without an active-job heartbeat.
+
+### Device-only endpoints
+
+These routes require the device-token Authorization header and are used only by the paired Android app:
+
+- POST /api/device/heartbeat — updates the phone's last_seen timestamp; include job_id while a phone command is running to refresh that job's execution timeout.
+- POST /api/device/publish — publishes a completed local same-origin crawl into the newest active owner-approved session. This does not create or approve a session and accepts crawl results only.
+- POST /api/device/result — records a remote job's completed/failed result. Repeating an identical result after a lost acknowledgement returns saved=true.
+
 ### Headless button sequence
 
 1. Call `headless_open` once with the target page URL encoded in `url_b64`.
