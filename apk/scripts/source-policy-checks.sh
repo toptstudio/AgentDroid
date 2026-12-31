@@ -88,8 +88,8 @@ if ! java_has "$MAIN_ACTIVITY" 'navigationButton(R.drawable.ic_settings,"Open se
     echo 'Settings navigation and the three explicit appearance modes must remain available.' >&2
     exit 1
 fi
-if ! java_has "$MAIN_ACTIVITY" 'brandSubtitle.setText("BROWSER")' || java_has "$MAIN_ACTIVITY" 'LOCAL AGENT' || ! java_has "$MAIN_ACTIVITY" 'navigationButton(R.drawable.ic_console,"Open agent console")' || ! java_has "$MAIN_ACTIVITY" 'private void toggleConsole()' || ! java_has "$MAIN_ACTIVITY" 'private void showConsoleScreen()' || ! java_has "$MAIN_ACTIVITY" 'private void showBrowserScreen()' || ! java_has "$MAIN_ACTIVITY" 'private final StringBuilder agentLogBuffer' || ! java_has "$MAIN_ACTIVITY" 'outputScroll.setMinimumHeight(dp(210))'; then
-    echo 'Main browser must retain BROWSER label; agent console must be separate and show a persistent, readable activity log.' >&2
+if ! java_has "$MAIN_ACTIVITY" 'brand.setText("AGENTDROID")' || ! java_has "$MAIN_ACTIVITY" 'brandSubtitle.setText("SETTINGS")' || java_has "$MAIN_ACTIVITY" 'LOCAL AGENT' || ! java_has "$MAIN_ACTIVITY" 'navigationButton(R.drawable.ic_console,"Open agent console")' || ! java_has "$MAIN_ACTIVITY" 'private void toggleConsole()' || ! java_has "$MAIN_ACTIVITY" 'private void showConsoleScreen()' || ! java_has "$MAIN_ACTIVITY" 'private void showBrowserScreen()' || ! java_has "$MAIN_ACTIVITY" 'private final StringBuilder agentLogBuffer' || ! java_has "$MAIN_ACTIVITY" 'outputScroll.setMinimumHeight(dp(210))'; then
+    echo 'Homepage must show AGENTDROID with the SETTINGS subtitle; agent console must remain separate and show a persistent, readable activity log.' >&2
     exit 1
 fi
 if grep -En 'CloudModelClient|SecretStore|showModelSettings|settingsField|PREF_ENDPOINT|PREF_MODEL|PREF_SHARE|MODEL_SYSTEM_PROMPT|model_endpoint|model_name|share_page_context' "$MAIN_ACTIVITY"; then
