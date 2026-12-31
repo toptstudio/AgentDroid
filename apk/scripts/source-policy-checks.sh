@@ -181,6 +181,10 @@ if ! java_has "$MAIN_ACTIVITY" 'contentContainer.setPadding(0,0,0,0)' || ! java_
     echo 'The main browser view must use the screen without an outer rounded card or gutters.' >&2
     exit 1
 fi
+if ! java_has "$MAIN_ACTIVITY" 'request.isForMainFrame()' || ! java_has "$MAIN_ACTIVITY" 'applyStoredJavaScriptPolicyForMainFrame(request)' || ! java_has "$MAIN_ACTIVITY" 'updateJavaScriptToggle(isJavaScriptEnabledForCurrentPage())'; then
+    echo 'Saved JavaScript permission must apply only to main-frame navigations and the console must restore the current site state when opened.' >&2
+    exit 1
+fi
 if ! java_has "$MAIN_ACTIVITY" 'javascriptToggle = smallButton' || ! java_has "$MAIN_ACTIVITY" 'Tap JS OFF beside Inspect'; then
     echo 'The JavaScript toggle must remain beside Inspect with clear guidance.' >&2
     exit 1
