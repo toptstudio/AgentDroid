@@ -173,7 +173,7 @@ if ! java_has "$MAIN_ACTIVITY" 'R.drawable.ic_status_ready' || ! java_has "$MAIN
     echo 'The brand bar must use green and red vector readiness dots.' >&2
     exit 1
 fi
-if ! java_has "$MAIN_ACTIVITY" 'PREF_JS_ALLOWED_ORIGINS="javascript_allowed_origins"' || ! java_has "$MAIN_ACTIVITY" 'putStringSet(PREF_JS_ALLOWED_ORIGINS,updated).commit()' || ! java_has "$MAIN_ACTIVITY" 'applyStoredJavaScriptPolicy(safe)' || ! java_has "$MAIN_ACTIVITY" 'private static boolean isWebsiteAddressInput(String value)' || ! java_has "$MAIN_ACTIVITY" 'value.indexOf('.')<1' || ! java_has "$MAIN_ACTIVITY" 'AgentActionExecutor.safeWebUrl(entered)'; then
+if ! java_has "$MAIN_ACTIVITY" 'PREF_JS_ALLOWED_ORIGINS="javascript_allowed_origins"' || ! java_has "$MAIN_ACTIVITY" 'putStringSet(PREF_JS_ALLOWED_ORIGINS,updated).commit()' || ! java_has "$MAIN_ACTIVITY" 'applyStoredJavaScriptPolicy(safe)' || ! java_has "$MAIN_ACTIVITY" 'private static boolean isWebsiteAddressInput(String value)' || ! java_has "$MAIN_ACTIVITY" "value.indexOf('.')<1" || ! java_has "$MAIN_ACTIVITY" 'AgentActionExecutor.safeWebUrl(entered)'; then
     echo 'JavaScript choices must persist per HTTPS origin and browser input must distinguish domains from search text.' >&2
     exit 1
 fi
