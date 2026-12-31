@@ -523,16 +523,19 @@ console = source.find('navigationButton(R.drawable.ic_console,"Open agent consol
 if min(theme, settings, console) < 0 or not theme < settings < console:
     raise SystemExit("Top-right navigation order must be THEME, SETTINGS, CONSOLE.")
 for required in (
-    'Button download=smallButton("Download JSON",false)',
     'Button send=smallButton("Send",true)',
     'PREF_CONSOLE_HISTORY',
     'private void persistConsoleHistory()',
-    'private void downloadConsoleHistory()',
-    'ACTION_CREATE_DOCUMENT',
 ):
     if required not in source:
-        raise SystemExit("Persistent chat console or JSON export is missing: " + required)
-print("Console chat history, export, and header order checks passed.")
+        raise SystemExit("Persistent chat console is missing: " + required)
+if any(removed in source for removed in (
+    'Button download=smallButton("Download JSON",false)',
+    'private void downloadConsoleHistory()',
+    'ACTION_CREATE_DOCUMENT',
+)):
+    raise SystemExit("The removed JSON export control must stay absent.")
+print("Console chat history and header order checks passed.")
 PY
 printf 'Source policy checks passed.\n'
 
