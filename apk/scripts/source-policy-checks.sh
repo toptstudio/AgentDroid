@@ -378,6 +378,7 @@ if ! java_has "$SIGNAL_CLIENT" 'public static JSONObject heartbeat' \
         || ! java_has "$SIGNAL_CLIENT" 'public static JSONObject publishLocalCrawl' \
         || ! java_has "$MAIN_ACTIVITY" 'PREF_PENDING_SIGNAL_RESULT' \
         || ! java_has "$MAIN_ACTIVITY" 'sendSignalHeartbeatIfDue()' \
+        || ! java_has "$MAIN_ACTIVITY" 'activityResumed=true' \
         || ! java_has "$MAIN_ACTIVITY" 'Cloudflare confirmed storage' \
         || ! java_has "$MAIN_ACTIVITY" 'promptShareLocalCrawl(result)' \
         || ! grep -Fq 'path === "/api/device/heartbeat"' "$WORKER_SOURCE"; then
