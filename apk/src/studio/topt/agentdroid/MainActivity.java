@@ -162,7 +162,7 @@ private void addConsoleMessage(String role,String message,long timestamp,boolean
     bubble.setOrientation(LinearLayout.VERTICAL);
     bubble.setPadding(dp(12),dp(9),dp(12),dp(8));
     bubble.setBackground(cardBackground(fromUser?colorAccentSurface():colorSurface(),14));
-    bubble.setMaxWidth(dp(320));
+    bubble.setMaxWidth(Math.max(dp(180),getResources().getDisplayMetrics().widthPixels-dp(72)));
 
     TextView sender=new TextView(this);
     sender.setText(fromUser?"YOU":"AGENTDROID");
@@ -204,7 +204,7 @@ private String buildConsoleExportJson(){
     try{
         export.put("app","AgentDroid");
         export.put("format_version",1);
-        export.put("exported_at",new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX",Locale.US).format(new java.util.Date()));
+        export.put("exported_at",new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ",Locale.US).format(new java.util.Date()));
         export.put("message_count",consoleHistory.length());
         export.put("messages",new JSONArray(consoleHistory.toString()));
         export.put("diagnostics",diagnostics);
