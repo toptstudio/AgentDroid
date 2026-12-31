@@ -173,6 +173,14 @@ if ! java_has "$MAIN_ACTIVITY" 'R.drawable.ic_status_ready' || ! java_has "$MAIN
     echo 'The brand bar must use green and red vector readiness dots.' >&2
     exit 1
 fi
+if ! java_has "$MAIN_ACTIVITY" 'PREF_JS_ALLOWED_ORIGINS="javascript_allowed_origins"' || ! java_has "$MAIN_ACTIVITY" 'putStringSet(PREF_JS_ALLOWED_ORIGINS,updated).commit()' || ! java_has "$MAIN_ACTIVITY" 'applyStoredJavaScriptPolicy(safe)' || ! java_has "$MAIN_ACTIVITY" 'private static boolean isWebsiteAddressInput(String value)' || ! java_has "$MAIN_ACTIVITY" 'value.indexOf('.')<1' || ! java_has "$MAIN_ACTIVITY" 'AgentActionExecutor.safeWebUrl(entered)'; then
+    echo 'JavaScript choices must persist per HTTPS origin and browser input must distinguish domains from search text.' >&2
+    exit 1
+fi
+if ! java_has "$MAIN_ACTIVITY" 'contentContainer.setPadding(0,0,0,0)' || ! java_has "$MAIN_ACTIVITY" 'pane.setBackgroundColor(colorSurface())'; then
+    echo 'The main browser view must use the screen without an outer rounded card or gutters.' >&2
+    exit 1
+fi
 if ! java_has "$MAIN_ACTIVITY" 'javascriptToggle = smallButton' || ! java_has "$MAIN_ACTIVITY" 'Tap JS OFF beside Inspect'; then
     echo 'The JavaScript toggle must remain beside Inspect with clear guidance.' >&2
     exit 1
