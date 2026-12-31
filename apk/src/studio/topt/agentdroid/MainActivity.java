@@ -162,7 +162,7 @@ private void addConsoleMessage(String role,String message,long timestamp,boolean
     bubble.setOrientation(LinearLayout.VERTICAL);
     bubble.setPadding(dp(12),dp(9),dp(12),dp(8));
     bubble.setBackground(cardBackground(fromUser?colorAccentSurface():colorSurface(),14));
-    bubble.setMaxWidth(Math.max(dp(180),getResources().getDisplayMetrics().widthPixels-dp(72)));
+    
 
     TextView sender=new TextView(this);
     sender.setText(fromUser?"YOU":"AGENTDROID");
@@ -173,6 +173,7 @@ private void addConsoleMessage(String role,String message,long timestamp,boolean
     bubble.addView(sender,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT));
 
     TextView body=new TextView(this);
+    body.setMaxWidth(Math.max(dp(180),getResources().getDisplayMetrics().widthPixels-dp(72)));
     body.setText(message);
     body.setTextSize(13);
     body.setLineSpacing(dp(3),1.06f);
@@ -209,7 +210,11 @@ private String buildConsoleExportJson(){
         export.put("messages",new JSONArray(consoleHistory.toString()));
         export.put("diagnostics",diagnostics);
     }catch(Exception ignored){}
-    return export.toString(2);
+    try{
+        return export.toString(2);
+    }catch(Exception ignored){
+        return export.toString();
+    }
 }
 private void downloadConsoleHistory(){
     String stamp=new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(new java.util.Date());
