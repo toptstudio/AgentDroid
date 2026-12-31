@@ -88,7 +88,7 @@ if ! java_has "$MAIN_ACTIVITY" 'navigationButton(R.drawable.ic_settings,"Open se
     echo 'Settings navigation and the three explicit appearance modes must remain available.' >&2
     exit 1
 fi
-if ! java_has "$MAIN_ACTIVITY" 'brand.setText("AGENTDROID")' || ! java_has "$MAIN_ACTIVITY" 'brandSubtitle.setText("SETTINGS")' || java_has "$MAIN_ACTIVITY" 'LOCAL AGENT' || ! java_has "$MAIN_ACTIVITY" 'navigationButton(R.drawable.ic_console,"Open agent console")' || ! java_has "$MAIN_ACTIVITY" 'private void toggleConsole()' || ! java_has "$MAIN_ACTIVITY" 'private void showConsoleScreen()' || ! java_has "$MAIN_ACTIVITY" 'private void showBrowserScreen()' || ! java_has "$MAIN_ACTIVITY" 'private final StringBuilder agentLogBuffer' || ! java_has "$MAIN_ACTIVITY" 'outputScroll.setMinimumHeight(dp(210))' || ! java_has "$MAIN_ACTIVITY" 'contentContainer=new FrameLayout(this)' || ! java_has "$MAIN_ACTIVITY" 'browserPane.setVisibility(View.GONE)' || ! java_has "$MAIN_ACTIVITY" 'agentPane.setVisibility(View.GONE)' || ! java_has "$MAIN_ACTIVITY" 'pane.setPadding(dp(8),dp(8),dp(8),dp(8));pane.setBackgroundColor(colorSurface())' || ! java_has "$MAIN_ACTIVITY" 'R.layout.view_audit_report' || ! java_has "$MAIN_ACTIVITY" 'showAuditReport(page)' || ! java_has "$MAIN_ACTIVITY" 'Remote Signal-based AI access requires separate owner approval.' || ! java_has "$MAIN_ACTIVITY" 'signalAccessStatus.setBackground(cardBackground(colorField(),10))' || ! java_has "$MAIN_ACTIVITY" 'signalAccessStatus.setBackground(cardBackground(approved?colorAccentSurface():colorField(),10))' || ! java_has "$MAIN_ACTIVITY" 'outputScroll.setBackground(cardBackground(colorField(),14))' || ! java_has "$MAIN_ACTIVITY" 'AI ACCESS OFF\nNo owner-approved session.\nSend your private URL in your AI chat;\nenter the 20-digit challenge in the approval popup on this main screen.'; then
+if ! java_has "$MAIN_ACTIVITY" 'brand.setText("AGENTDROID")' || ! java_has "$MAIN_ACTIVITY" 'brandSubtitle.setText("SETTINGS")' || java_has "$MAIN_ACTIVITY" 'LOCAL AGENT' || ! java_has "$MAIN_ACTIVITY" 'navigationButton(R.drawable.ic_console,"Open agent console")' || ! java_has "$MAIN_ACTIVITY" 'private void toggleConsole()' || ! java_has "$MAIN_ACTIVITY" 'private void showConsoleScreen()' || ! java_has "$MAIN_ACTIVITY" 'private void showBrowserScreen()' || ! java_has "$MAIN_ACTIVITY" 'PREF_CONSOLE_HISTORY="console_history_json"' || ! java_has "$MAIN_ACTIVITY" 'consoleHistory=loadConsoleHistory()' || ! java_has "$MAIN_ACTIVITY" 'renderConsoleHistory()' || ! java_has "$MAIN_ACTIVITY" 'Intent.ACTION_CREATE_DOCUMENT' || ! java_has "$MAIN_ACTIVITY" 'buildConsoleExportJson()' || ! java_has "$MAIN_ACTIVITY" 'consoleScrollView.setMinimumHeight(dp(210))' || ! java_has "$MAIN_ACTIVITY" 'contentContainer=new FrameLayout(this)' || ! java_has "$MAIN_ACTIVITY" 'browserPane.setVisibility(View.GONE)' || ! java_has "$MAIN_ACTIVITY" 'agentPane.setVisibility(View.GONE)' || ! java_has "$MAIN_ACTIVITY" 'pane.setPadding(dp(8),dp(8),dp(8),dp(8));pane.setBackgroundColor(colorSurface())' || ! java_has "$MAIN_ACTIVITY" 'R.layout.view_audit_report' || ! java_has "$MAIN_ACTIVITY" 'showAuditReport(page)' || ! java_has "$MAIN_ACTIVITY" 'Remote Signal-based AI access requires separate owner approval.' || ! java_has "$MAIN_ACTIVITY" 'signalAccessStatus.setBackground(cardBackground(colorField(),10))' || ! java_has "$MAIN_ACTIVITY" 'signalAccessStatus.setBackground(cardBackground(approved?colorAccentSurface():colorField(),10))' || ! java_has "$MAIN_ACTIVITY" 'consoleScrollView.setBackground(cardBackground(colorField(),14))' || ! java_has "$MAIN_ACTIVITY" 'AI ACCESS OFF\nNo owner-approved session.\nSend your private URL in your AI chat;\nenter the 20-digit challenge in the approval popup on this main screen.'; then
     echo 'Homepage must show AGENTDROID with the SETTINGS subtitle; the agent workspace must retain its inner status/log panels and the live browser view must remain attached while hidden; the XML audit report must be available.' >&2
     exit 1
 fi
@@ -486,5 +486,25 @@ if ! grep -Fq 'WindowInsets.Type.systemBars()' "$APK_ROOT/src/studio/topt/agentd
     echo 'Modern Android layouts must account for system bars and display cutouts.' >&2
     exit 1
 fi
+python3 - "$MAIN_ACTIVITY" <<'PY'
+import sys
+source = open(sys.argv[1], encoding="utf-8").read()
+theme = source.find('navigationButton(themeIcon,"Change appearance")')
+settings = source.find('navigationButton(R.drawable.ic_settings,"Open settings")')
+console = source.find('navigationButton(R.drawable.ic_console,"Open agent console")')
+if min(theme, settings, console) < 0 or not theme < settings < console:
+    raise SystemExit("Top-right navigation order must be THEME, SETTINGS, CONSOLE.")
+for required in (
+    'Button download=smallButton("Download JSON",false)',
+    'Button send=smallButton("Send",true)',
+    'PREF_CONSOLE_HISTORY',
+    'private void persistConsoleHistory()',
+    'private void downloadConsoleHistory()',
+    'ACTION_CREATE_DOCUMENT',
+):
+    if required not in source:
+        raise SystemExit("Persistent chat console or JSON export is missing: " + required)
+print("Console chat history, export, and header order checks passed.")
+PY
 printf 'Source policy checks passed.\n'
 
