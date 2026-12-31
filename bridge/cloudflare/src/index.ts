@@ -784,15 +784,16 @@ export default {
       if (new TextEncoder().encode(resultJson).length > MAX_RESULT_BYTES) {
         return json({ error: "Crawl result exceeds the 250 KB storage limit." }, 413);
       }
+      const approvalId = String(body?.approval_id || "");
+      if (!/^[a-f0-9-]{36}$/i.test(approvalId)) return json({ error: "Select an approved AI session from device history." }, 400);
       const now = Date.now();
       const approved = await env.DB.prepare(
-        "SELECT approval_id FROM approval_requests WHERE status = 'approved' AND session_expires_at > ? " +
-        "ORDER BY decision_at DESC LIMIT 1"
-      ).bind(now).first();
-      if (!approved) return json({ error: "No active approved AI session is available to receive this crawl." }, 409);
+        "SELECT approval_id FROM approval_requests WHERE approval_id = ? AND status = 'approved' AND session_expires_at > ?"
+      ).bind(approvalId, now).first();
+      if (!approved) return json({ error: "The selected AI session is no longer approved or has expired." }, 409);
       const existing = await env.DB.prepare(
         "SELECT job_id, status FROM jobs WHERE request_id = ? AND approval_id = ?"
-      ).bind(requestId, approved.approval_id).first();
+      ).bind(requestId, approvalId).first();
       if (existing) {
         return json({ published: true, duplicate: true, command: "crawl", job_id: existing.job_id, status: existing.status });
       }
@@ -801,10 +802,10 @@ export default {
         "INSERT OR IGNORE INTO jobs " +
         "(job_id, approval_id, request_id, command, payload_json, status, result_json, error_text, created_at, updated_at) " +
         "VALUES (?, ?, ?, 'crawl', ?, 'completed', ?, NULL, ?, ?)"
-      ).bind(jobId, approved.approval_id, requestId, JSON.stringify({ source: "local_crawl" }), resultJson, now, now).run();
+      ).bind(jobId, approvalId, requestId, JSON.stringify({ source: "local_crawl" }), resultJson, now, now).run();
       const published = await env.DB.prepare(
         "SELECT job_id, status FROM jobs WHERE request_id = ? AND approval_id = ?"
-      ).bind(requestId, approved.approval_id).first();
+      ).bind(requestId, approvalId).first();
       if (!published) return json({ error: "The crawl could not be published to the approved session." }, 409);
       return json({
         published: true,
@@ -812,6 +813,7 @@ export default {
         command: "crawl",
         job_id: published.job_id,
         status: published.status,
+        approval_id: approvalId,
         retrieval: "get=" + published.job_id
       }, 201);
     }

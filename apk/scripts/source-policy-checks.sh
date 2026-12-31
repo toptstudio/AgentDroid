@@ -376,6 +376,8 @@ if ! java_has "$MAIN_ACTIVITY" 'onRenderProcessGone'; then
 fi
 if ! java_has "$SIGNAL_CLIENT" 'public static JSONObject heartbeat' \
         || ! java_has "$SIGNAL_CLIENT" 'public static JSONObject publishLocalCrawl' \
+        || ! java_has "$MAIN_ACTIVITY" 'SignalBridgeClient.getHistory(base,deviceToken)' \
+        || ! java_has "$MAIN_ACTIVITY" 'Choose approved AI session' \
         || ! java_has "$MAIN_ACTIVITY" 'PREF_PENDING_SIGNAL_RESULT' \
         || ! java_has "$MAIN_ACTIVITY" 'sendSignalHeartbeatIfDue()' \
         || ! java_has "$MAIN_ACTIVITY" 'activityResumed=true' \

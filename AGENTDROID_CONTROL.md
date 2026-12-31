@@ -89,7 +89,7 @@ Phone commands are asynchronous. A 202 response with accepted=true means only th
 These routes require the device-token Authorization header and are used only by the paired Android app:
 
 - POST /api/device/heartbeat — updates the phone's last_seen timestamp; include job_id while a phone command is running to refresh that job's execution timeout.
-- POST /api/device/publish — publishes a completed local same-origin crawl into the newest active owner-approved session. This does not create or approve a session and accepts crawl results only.
+- POST /api/device/publish — publishes a completed local same-origin crawl into the specific active owner-approved session selected by the owner from device connection history. This does not create or approve a session and accepts crawl results only.
 - POST /api/device/result — records a remote job's completed/failed result. Repeating an identical result after a lost acknowledgement returns saved=true.
 
 ### Headless button sequence
