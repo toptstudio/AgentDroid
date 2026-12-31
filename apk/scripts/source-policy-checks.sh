@@ -88,6 +88,10 @@ if ! java_has "$MAIN_ACTIVITY" 'navigationButton(R.drawable.ic_settings,"Open se
     echo 'Settings navigation and the three explicit appearance modes must remain available.' >&2
     exit 1
 fi
+if ! java_has "$MAIN_ACTIVITY" 'brandSubtitle.setText("BROWSER")' || java_has "$MAIN_ACTIVITY" 'LOCAL AGENT' || ! java_has "$MAIN_ACTIVITY" 'navigationButton(R.drawable.ic_console,"Open agent console")' || ! java_has "$MAIN_ACTIVITY" 'private void toggleConsole()' || ! java_has "$MAIN_ACTIVITY" 'private void showConsoleScreen()' || ! java_has "$MAIN_ACTIVITY" 'private void showBrowserScreen()' || ! java_has "$MAIN_ACTIVITY" 'private final StringBuilder agentLogBuffer' || ! java_has "$MAIN_ACTIVITY" 'outputScroll.setMinimumHeight(dp(210))'; then
+    echo 'Main browser must retain BROWSER label; agent console must be separate and show a persistent, readable activity log.' >&2
+    exit 1
+fi
 if grep -En 'CloudModelClient|SecretStore|showModelSettings|settingsField|PREF_ENDPOINT|PREF_MODEL|PREF_SHARE|MODEL_SYSTEM_PROMPT|model_endpoint|model_name|share_page_context' "$MAIN_ACTIVITY"; then
     echo 'The in-app model-provider settings and key path must stay removed.' >&2
     exit 1
@@ -98,7 +102,7 @@ for removed in "$APK_ROOT/src/studio/topt/agentdroid/agent/CloudModelClient.java
         exit 1
     fi
 done
-for icon in ic_theme_auto.xml ic_theme_light.xml ic_theme_dark.xml; do
+for icon in ic_theme_auto.xml ic_theme_light.xml ic_theme_dark.xml ic_console.xml ic_browser.xml; do
     [[ -s "$APK_ROOT/res/drawable/$icon" ]] || { echo "Appearance icon is missing: $icon" >&2; exit 1; }
 done
 if ! java_has "$APK_ROOT/src/studio/topt/agentdroid/LegacyModelSettingsCleanup.java" 'remove("model_endpoint").remove("model_name").remove("share_page_context")' || ! java_has "$APK_ROOT/src/studio/topt/agentdroid/LegacyModelSettingsCleanup.java" 'SECURE_PREFS="agentdroid_secure"' || ! java_has "$MAIN_ACTIVITY" 'LegacyModelSettingsCleanup.run(this)'; then
